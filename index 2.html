@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>農薬 希釈計算</title>
+<style>
+  :root {
+    --bg: #f5f6f2; --card: #ffffff; --ink: #1f2a1f; --sub: #5b665b;
+    --line: #d9ded5; --accent: #2f6b3a; --accent-soft: #e6f0e4;
+    --warn: #8a5a00; --warn-soft: #fff4dc; --err: #a32020;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+    font-size: 17px; line-height: 1.5;
+  }
+  main { max-width: 520px; margin: 0 auto; padding: 16px 14px 40px; }
+  h1 { font-size: 22px; margin: 4px 0 2px; }
+  .lead { color: var(--sub); font-size: 14px; margin: 0 0 14px; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+  .tabs button {
+    flex: 1; padding: 10px 6px; font-size: 15px; border: 1px solid var(--line);
+    background: var(--card); border-radius: 10px; color: var(--sub); cursor: pointer;
+  }
+  .tabs button.on { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+  label { display: block; font-size: 14px; color: var(--sub); margin: 10px 0 4px; }
+  label:first-child { margin-top: 0; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  input[type=number] {
+    flex: 1; min-width: 0; font-size: 20px; padding: 10px 12px;
+    border: 1px solid var(--line); border-radius: 10px; background: #fbfcfa;
+  }
+  input[type=number]:focus { outline: 2px solid var(--accent); border-color: var(--accent); }
+  select { font-size: 16px; padding: 10px 8px; border: 1px solid var(--line); border-radius: 10px; background: #fbfcfa; }
+  .unit { font-size: 15px; color: var(--sub); white-space: nowrap; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .chips button {
+    padding: 6px 10px; font-size: 14px; border: 1px solid var(--line); border-radius: 999px;
+    background: #fbfcfa; cursor: pointer; color: var(--ink);
+  }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .seg button { padding: 9px 14px; font-size: 15px; border: 0; background: #fbfcfa; cursor: pointer; color: var(--sub); }
+  .seg button.on { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+  .hint { font-size: 13px; color: var(--sub); margin-top: 4px; }
+  .result { background: var(--accent-soft); border-color: #c5dcc2; }
+  .big { display: flex; justify-content: space-between; align-items: baseline; padding: 6px 0; border-bottom: 1px dashed #c5dcc2; }
+  .big:last-of-type { border-bottom: 0; }
+  .big .k { font-size: 15px; color: var(--sub); }
+  .big .v { font-size: 28px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
+  .big .v small { font-size: 16px; font-weight: 600; margin-left: 2px; }
+  .tank { margin-top: 10px; background: #fff; border-radius: 10px; padding: 10px 12px; font-size: 15px; }
+  .tank b { font-variant-numeric: tabular-nums; }
+  .formula { font-size: 13px; color: var(--sub); margin-top: 10px; font-variant-numeric: tabular-nums; }
+  .empty { color: var(--sub); font-size: 15px; }
+  .error { color: var(--err); font-size: 15px; }
+  .note { background: var(--warn-soft); border-color: #f0d9a6; font-size: 14px; color: var(--warn); }
+  .note ul { margin: 6px 0 0; padding-left: 20px; }
+  .hidden { display: none; }
+  footer { font-size: 12px; color: var(--sub); text-align: center; margin-top: 18px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>農薬 希釈計算</h1>
+  <p class="lead">面積と希釈倍数から、水の量と薬剤の量を計算します。</p>
+
+  <div class="tabs">
+    <button id="tabFwd" class="on" type="button">薬量を計算</button>
+    <button id="tabRev" type="button">倍率を逆算</button>
+  </div>
+
+  <!-- 薬量を計算 -->
+  <section id="fwd">
+    <div class="card">
+      <label for="area">散布する面積</label>
+      <div class="row">
+        <input id="area" type="number" inputmode="decimal" min="0" step="any" placeholder="例 3">
+        <select id="areaUnit" aria-label="面積の単位">
+          <option value="a">a（アール）</option>
+          <option value="m2">m²</option>
+          <option value="10a">10a（反）</option>
+        </select>
+      </div>
+
+      <label for="rate">10a当たりの散布液量</label>
+      <div class="row">
+        <input id="rate" type="number" inputmode="decimal" min="0" step="any" placeholder="例 300">
+        <span class="unit">L / 10a</span>
+      </div>
+      <div class="chips" data-target="rate">
+        <button type="button" data-v="100">100</button>
+        <button type="button" data-v="150">150</button>
+        <button type="button" data-v="200">200</button>
+        <button type="button" data-v="300">300</button>
+        <button type="button" data-v="500">500</button>
+      </div>
+      <div class="hint">登録内容（適用表）の「使用液量」の範囲内で入力してください。</div>
+
+      <label for="dil">希釈倍数</label>
+      <div class="row">
+        <input id="dil" type="number" inputmode="numeric" min="1" step="any" placeholder="例 2000">
+        <span class="unit">倍</span>
+      </div>
+      <div class="chips" data-target="dil">
+        <button type="button" data-v="500">500</button>
+        <button type="button" data-v="1000">1000</button>
+        <button type="button" data-v="1500">1500</button>
+        <button type="button" data-v="2000">2000</button>
+        <button type="button" data-v="3000">3000</button>
+        <button type="button" data-v="4000">4000</button>
+      </div>
+
+      <label>薬剤の形態</label>
+      <div class="seg" id="formSeg">
+        <button type="button" data-u="mL" class="on">液剤（mL）</button>
+        <button type="button" data-u="g">粉・粒（g）</button>
+      </div>
+
+      <label for="tank">タンク容量（任意）</label>
+      <div class="row">
+        <input id="tank" type="number" inputmode="decimal" min="0" step="any" placeholder="例 100">
+        <span class="unit">L</span>
+      </div>
+      <div class="hint">入れると、タンク1杯ごとの薬量も出します。</div>
+    </div>
+
+    <div class="card result" id="fwdOut" aria-live="polite">
+      <p class="empty">面積・散布液量・希釈倍数を入れると結果が出ます。</p>
+    </div>
+  </section>
+
+  <!-- 倍率を逆算 -->
+  <section id="rev" class="hidden">
+    <div class="card">
+      <label for="rWater">水の量</label>
+      <div class="row">
+        <input id="rWater" type="number" inputmode="decimal" min="0" step="any" placeholder="例 100">
+        <span class="unit">L</span>
+      </div>
+
+      <label for="rDrug">入れた（入れる）薬剤の量</label>
+      <div class="row">
+        <input id="rDrug" type="number" inputmode="decimal" min="0" step="any" placeholder="例 50">
+        <span class="unit" id="rUnit">mL</span>
+      </div>
+      <div class="seg" id="rFormSeg" style="margin-top:8px">
+        <button type="button" data-u="mL" class="on">液剤（mL）</button>
+        <button type="button" data-u="g">粉・粒（g）</button>
+      </div>
+      <div class="hint">計量した量を入れて、狙った倍率になっているか確認できます。</div>
+    </div>
+
+    <div class="card result" id="revOut" aria-live="polite">
+      <p class="empty">水の量と薬剤の量を入れると倍率が出ます。</p>
+    </div>
+  </section>
+
+  <div class="card note">
+    <b>使う前に必ず確認</b>
+    <ul>
+      <li>希釈倍数・使用液量・使用時期・使用回数は、作物と病害虫ごとに決まっています。ラベルと最新の登録内容を確認してください。</li>
+      <li>同じ有効成分を含む農薬は、成分の総使用回数に合算されます。</li>
+      <li>計算結果は目安です。計量後にもう一度見直してください。</li>
+    </ul>
+  </div>
+
+  <footer>計算式：散布液量(L) ＝ 面積(10a換算) × 10a当たり液量 ／ 薬量 ＝ 散布液量 ÷ 希釈倍数</footer>
+</main>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const num = (el) => { const v = parseFloat(el.value); return isFinite(v) ? v : NaN; };
+
+  // 表示用の丸め：大きい数は桁を減らし、小さい数は小数を残す
+  function fmt(v) {
+    if (!isFinite(v)) return "-";
+    if (v >= 100) return (Math.round(v * 10) / 10).toLocaleString("ja-JP");
+    if (v >= 10) return (Math.round(v * 10) / 10).toFixed(1);
+    return (Math.round(v * 100) / 100).toFixed(2);
+  }
+  function fmtL(v) {
+    if (v >= 100) return Math.round(v).toLocaleString("ja-JP");
+    return (Math.round(v * 10) / 10).toFixed(1);
+  }
+
+  // タブ
+  $("tabFwd").onclick = () => { $("tabFwd").classList.add("on"); $("tabRev").classList.remove("on"); $("fwd").classList.remove("hidden"); $("rev").classList.add("hidden"); };
+  $("tabRev").onclick = () => { $("tabRev").classList.add("on"); $("tabFwd").classList.remove("on"); $("rev").classList.remove("hidden"); $("fwd").classList.add("hidden"); };
+
+  // クイック入力ボタン
+  document.querySelectorAll(".chips").forEach((box) => {
+    const target = $(box.dataset.target);
+    box.querySelectorAll("button").forEach((b) => {
+      b.onclick = () => { target.value = b.dataset.v; calcFwd(); };
+    });
+  });
+
+  // 形態切替
+  let unitF = "mL", unitR = "mL";
+  function bindSeg(segId, setter) {
+    const seg = $(segId);
+    seg.querySelectorAll("button").forEach((b) => {
+      b.onclick = () => {
+        seg.querySelectorAll("button").forEach((x) => x.classList.remove("on"));
+        b.classList.add("on");
+        setter(b.dataset.u);
+      };
+    });
+  }
+  bindSeg("formSeg", (u) => { unitF = u; calcFwd(); });
+  bindSeg("rFormSeg", (u) => { unitR = u; $("rUnit").textContent = u; calcRev(); });
+
+  // 薬量を計算
+  function calcFwd() {
+    const out = $("fwdOut");
+    const area = num($("area")), rate = num($("rate")), dil = num($("dil")), tank = num($("tank"));
+    const unit = $("areaUnit").value;
+
+    if (isNaN(area) || isNaN(rate) || isNaN(dil)) {
+      out.innerHTML = '<p class="empty">面積・散布液量・希釈倍数を入れると結果が出ます。</p>';
+      return;
+    }
+    if (area <= 0 || rate <= 0 || dil < 1) {
+      out.innerHTML = '<p class="error">0より大きい値を入れてください（希釈倍数は1以上）。</p>';
+      return;
+    }
+
+    const area10a = unit === "a" ? area / 10 : unit === "m2" ? area / 1000 : area;
+    const water = area10a * rate;          // L
+    const drug = water * 1000 / dil;       // mL または g
+
+    let html =
+      '<div class="big"><span class="k">散布液量（水）</span><span class="v">' + fmtL(water) + '<small>L</small></span></div>' +
+      '<div class="big"><span class="k">薬剤の量</span><span class="v">' + fmt(drug) + '<small>' + unitF + '</small></span></div>';
+
+    if (!isNaN(tank) && tank > 0) {
+      const full = Math.floor(water / tank + 1e-9);
+      const rest = water - full * tank;
+      const perTank = tank * 1000 / dil;
+      html += '<div class="tank">';
+      if (full === 0) {
+        html += 'タンク1杯未満です。水 <b>' + fmtL(water) + ' L</b> に薬剤 <b>' + fmt(drug) + ' ' + unitF + '</b>';
+      } else {
+        html += '満タン ' + tank + ' L：薬剤 <b>' + fmt(perTank) + ' ' + unitF + '</b> × <b>' + full + '杯</b>';
+        if (rest > 0.05) {
+          html += '<br>残り ' + fmtL(rest) + ' L：薬剤 <b>' + fmt(rest * 1000 / dil) + ' ' + unitF + '</b>';
+        }
+      }
+      html += '</div>';
+    }
+
+    html += '<div class="formula">' +
+      fmtL(water) + ' L ＝ ' + (Math.round(area10a * 1000) / 1000) + ' × 10a × ' + rate + ' L ／ ' +
+      fmt(drug) + ' ' + unitF + ' ＝ ' + fmtL(water) + ' L ÷ ' + dil + ' 倍</div>';
+
+    out.innerHTML = html;
+  }
+
+  // 倍率を逆算
+  function calcRev() {
+    const out = $("revOut");
+    const water = num($("rWater")), drug = num($("rDrug"));
+    if (isNaN(water) || isNaN(drug)) {
+      out.innerHTML = '<p class="empty">水の量と薬剤の量を入れると倍率が出ます。</p>';
+      return;
+    }
+    if (water <= 0 || drug <= 0) {
+      out.innerHTML = '<p class="error">0より大きい値を入れてください。</p>';
+      return;
+    }
+    const dil = water * 1000 / drug;
+    out.innerHTML =
+      '<div class="big"><span class="k">希釈倍数</span><span class="v">' + Math.round(dil).toLocaleString("ja-JP") + '<small>倍</small></span></div>' +
+      '<div class="formula">' + fmtL(water) + ' L ÷ ' + fmt(drug) + ' ' + unitR + ' ＝ ' + Math.round(dil).toLocaleString("ja-JP") + ' 倍</div>';
+  }
+
+  ["area", "rate", "dil", "tank"].forEach((id) => $(id).addEventListener("input", calcFwd));
+  $("areaUnit").addEventListener("change", calcFwd);
+  ["rWater", "rDrug"].forEach((id) => $(id).addEventListener("input", calcRev));
+})();
+</script>
+</body>
+</html>
