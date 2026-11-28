@@ -174,13 +174,27 @@ def build(cfg, basic, applies):
             "濃度": rec["濃度"],
         })
 
+    # 剤ごとに、登録のある作物名を（登録の表記のまま・重複なしで）集める。
+    # 選んだ品目に登録が無い剤で「この作物には登録があります」と参考表示するため。
+    for r in applies:
+        no = r[0]
+        if no not in products:
+            raise FetchError(f"適用部の登録番号 {no} が基本部にない")
+        names_list = products[no].setdefault("登録作物名", [])
+        if r[5] not in names_list:
+            names_list.append(r[5])
+    for p in products.values():
+        p.setdefault("登録作物名", [])
+        p["適用"] = {}  # 品目ID → その品目に一致した適用表の行
+
     crops_out = {}
     warnings = []
     for crop, names in cfg.items():
+        cid = crop_id(crop)
         targets = {norm(n): n for n in names}
         hit_count = {n: 0 for n in names}  # config の表記ごとの一致行数
         matched_raw = {}                    # 実際に一致した登録上の表記と行数
-        per_product = {}
+        hit_products = set()
         for r in applies:
             a = dict(zip(APPLY_HEADER, r))
             key = norm(a["作物名"])
@@ -189,34 +203,32 @@ def build(cfg, basic, applies):
             hit_count[targets[key]] += 1
             matched_raw[a["作物名"]] = matched_raw.get(a["作物名"], 0) + 1
             no = a["登録番号"]
-            if no not in products:
-                raise FetchError(f"適用部の登録番号 {no} が基本部にない")
             row = {k: a[k] for k in APPLY_KEEP}
             # 総使用回数は ①〜⑤ の列をそのまま残す（成分との対応は画面側で基本部の順に並べる）
             row["総使用回数"] = [a[k] for k in TOTAL_COLS]
-            per_product.setdefault(no, []).append(row)
+            products[no]["適用"].setdefault(cid, []).append(row)
+            hit_products.add(no)
 
         for n, c in hit_count.items():
             if c == 0:
                 warnings.append(f"品目「{crop}」の作物名「{n}」に一致する登録がありません（表記を確認してください）")
 
         crops_out[crop] = {
+            "ID": cid,
             "設定した作物名": names,
             "一致した作物名と行数": matched_raw,
-            "剤": [
-                dict(products[no], 適用=rows)
-                for no, rows in sorted(per_product.items(), key=lambda kv: int(kv[0]))
-            ],
+            "剤数": len(hit_products),
         }
-    return crops_out, warnings
+    return products, crops_out, warnings
 
 
 # ---- 書き出し ------------------------------------------------------------
 # 画面が軽く動くよう、必要なときに必要な分だけ読み込める形に分けて書き出す。
-#   data/meta.json                         … 取得日・品目の一覧（約1KB。登録剤の画面を開いたときに読む）
-#   data/famic/<品目ID>/list.json          … 品目の剤一覧（品目を選んだときに読む）
-#   data/famic/<品目ID>/p/<登録番号>.json  … 1剤分の適用表（剤を選んだときに読む）
+#   data/meta.json                … 取得日・品目の一覧（約1KB。登録剤の画面を開いたときに読む）
+#   data/famic/search.json        … 全登録剤の検索用一覧（検索欄を使うときに読む）
+#   data/famic/p/<登録番号>.json  … 1剤分の詳細と、品目ごとの適用表（剤を選んだときに読む）
 FAMIC_DIR = os.path.join(DATA_DIR, "famic")
+SEARCH_COLS = ["登録番号", "農薬の名称", "農薬の種類", "用途", "有効成分", "登録のある品目ID"]
 
 
 def crop_id(name):
@@ -234,7 +246,7 @@ def dump(path, obj, pretty=False):
         f.write("\n")
 
 
-def write_all(crops, meta):
+def write_all(products, meta):
     """新しいデータを別フォルダにすべて作り終えてから、古いものと入れ替える。
 
     途中で失敗したら新しいフォルダを消すだけで、公開中の data/ には触れない。
@@ -244,18 +256,18 @@ def write_all(crops, meta):
     old_dir = os.path.join(DATA_DIR, ".famic_old")
     meta_tmp = os.path.join(DATA_DIR, ".meta_new.json")
     try:
-        for name, c in crops.items():
-            cid = crop_id(name)
-            listing = [{
-                "登録番号": p["登録番号"],
-                "農薬の名称": p["農薬の名称"],
-                "農薬の種類": p["農薬の種類"],
-                "用途": p["用途"],
-                "有効成分": [i["有効成分"] for i in p["有効成分"]],
-            } for p in c["剤"]]
-            dump(os.path.join(new_dir, cid, "list.json"), {"品目": name, "剤": listing})
-            for p in c["剤"]:
-                dump(os.path.join(new_dir, cid, "p", f"{p['登録番号']}.json"), dict(p, 品目=name))
+        ordered = sorted(products.values(), key=lambda p: int(p["登録番号"]))
+        # 検索用一覧は通信量を減らすため、見出しを1回だけ書き、各剤は配列で並べる
+        dump(os.path.join(new_dir, "search.json"), {
+            "列": SEARCH_COLS,
+            "剤": [[
+                p["登録番号"], p["農薬の名称"], p["農薬の種類"], p["用途"],
+                [i["有効成分"] for i in p["有効成分"]],
+                sorted(p["適用"].keys()),
+            ] for p in ordered],
+        })
+        for p in ordered:
+            dump(os.path.join(new_dir, "p", f"{p['登録番号']}.json"), p)
         dump(meta_tmp, meta, pretty=True)
 
         # ここまで全部できたら入れ替える（meta.json は最後。データより先に日付だけ新しくならないように）
@@ -267,10 +279,6 @@ def write_all(crops, meta):
         os.rename(new_dir, FAMIC_DIR)
         os.replace(meta_tmp, os.path.join(DATA_DIR, "meta.json"))
         shutil.rmtree(old_dir, ignore_errors=True)
-        # 以前の形式（1ファイルにまとめた版）が残っていれば消す
-        legacy = os.path.join(DATA_DIR, "pesticides.json")
-        if os.path.exists(legacy):
-            os.remove(legacy)
     finally:
         if os.path.exists(new_dir):
             shutil.rmtree(new_dir, ignore_errors=True)
@@ -309,7 +317,7 @@ def main():
         })
         print(f"  ZIP{part} {links[part]}: {len(rows)} 行")
 
-    crops, warnings = build(cfg, parts[0], parts[1] + parts[2])
+    products, crops, warnings = build(cfg, parts[0], parts[1] + parts[2])
     for w in warnings:
         print("警告:", w)
 
@@ -319,19 +327,15 @@ def main():
         "FAMICページ表記": page_label,
         "出典": PAGE_URL,
         "照合方法": "作物名の完全一致（全角・半角の違いのみ同一視）",
-        "品目": [{
-            "品目": k,
-            "ID": crop_id(k),
-            "剤数": len(v["剤"]),
-            "設定した作物名": v["設定した作物名"],
-            "一致した作物名と行数": v["一致した作物名と行数"],
-        } for k, v in crops.items()],
+        "全登録剤数": len(products),
+        "品目": [dict(品目=k, **v) for k, v in crops.items()],
         "警告": warnings,
         "ファイル": files_meta,
     }
-    write_all(crops, meta)
+    write_all(products, meta)
+    print(f"全登録剤: {len(products)} 剤")
     for k, v in crops.items():
-        print(f"品目「{k}」: {len(v['剤'])} 剤 / 一致した表記 {v['一致した作物名と行数']}")
+        print(f"品目「{k}」: {v['剤数']} 剤 / 一致した表記 {v['一致した作物名と行数']}")
     print("data/meta.json と data/famic/ を更新しました。")
 
 
