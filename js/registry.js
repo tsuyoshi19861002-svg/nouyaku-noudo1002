@@ -278,7 +278,9 @@
       const totals = L.mapTotals(p["有効成分"], a["総使用回数"]);
       const extra = ["適用場所", "使用目的", "くん蒸時間", "くん蒸温度", "適用土壌", "適用地帯名", "適用農薬名"]
         .filter((k) => a[k] && a[k] !== "-").map((k) => "<tr><th>" + k + "</th><td>" + esc(a[k]) + "</td></tr>").join("");
+      const cond = L.cropCondition(a["作物名"]);
       html += '<div class="card arow">' +
+        (cond ? '<div class="alert"><b>' + esc(cond) + "</b></div>" : "") +
         '<table class="kv">' +
         "<tr><th>作物名</th><td><b>" + esc(a["作物名"]) + "</b></td></tr>" +
         "<tr><th>適用病害虫</th><td>" + esc(a["適用病害虫雑草名"]) + "</td></tr>" +
@@ -334,6 +336,7 @@
     box.innerHTML =
       "<b>" + esc(linked.product["農薬の名称"]) + "</b>（第" + esc(linked.product["登録番号"]) + "号）<br>" +
       esc(linked.row["作物名"]) + " ／ " + esc(linked.row["適用病害虫雑草名"]) + "<br>" +
+      (L.cropCondition(linked.row["作物名"]) ? '<div class="alert"><b>' + esc(L.cropCondition(linked.row["作物名"])) + "</b></div>" : "") +
       "登録の希釈倍数：<b>" + esc(linked.row["希釈倍数使用量"]) + "</b>　使用液量：" + esc(linked.row["散布液量"] || "-") + "<br>" +
       "使用時期：" + esc(linked.row["使用時期"] || "-") + "　本剤の使用回数：" + esc(linked.row["本剤の使用回数"] || "-") +
       (st === "out" ? '<div class="alert"><b>入力した倍率（' + esc(isFinite(v) ? v : "-") + "倍）は登録の範囲（" + rangeText + "）の外です。</b></div>" :

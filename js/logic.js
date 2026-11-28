@@ -144,5 +144,23 @@
       .filter((o) => cropMatches(o["作物名"], targets));
   }
 
-  return { normExact, normSearch, parseDilution, checkDilution, daysOld, isStale, STALE_DAYS, cropMatches, searchProducts, mapTotals, racFor, findCropNames, rowsForCrop };
+  /**
+   * 作物名に括弧の条件（施設栽培・露地栽培など）が付いているとき、注意文を返す。条件が無ければ null。
+   * 例：「なす科果菜類(施設栽培)」→ 施設栽培に限る登録なので、露地では使えない。
+   */
+  function cropCondition(cropName) {
+    const n = normExact(cropName);
+    const i = n.indexOf("(");
+    if (i < 0) return null;
+    const cond = n.slice(i);
+    if (cond.indexOf("施設栽培") >= 0 && cond.indexOf("露地") < 0) {
+      return "この登録は「施設栽培」に限られます。露地栽培では使えません。";
+    }
+    if (cond.indexOf("露地栽培") >= 0 && cond.indexOf("施設") < 0) {
+      return "この登録は「露地栽培」に限られます。施設栽培では使えません。";
+    }
+    return "作物名に条件「" + cond + "」が付いた登録です。条件に合う場合だけ使えます。";
+  }
+
+  return { cropCondition, normExact, normSearch, parseDilution, checkDilution, daysOld, isStale, STALE_DAYS, cropMatches, searchProducts, mapTotals, racFor, findCropNames, rowsForCrop };
 });
