@@ -226,7 +226,9 @@ def build(cfg, basic, applies):
 # 画面が軽く動くよう、必要なときに必要な分だけ読み込める形に分けて書き出す。
 #   data/meta.json                … 取得日・品目の一覧（約1KB。登録剤の画面を開いたときに読む）
 #   data/famic/search.json        … 全登録剤の検索用一覧（検索欄を使うときに読む）
-#   data/famic/p/<登録番号>.json  … 1剤分の詳細と、品目ごとの適用表（剤を選んだときに読む）
+#   data/famic/p/<登録番号>.json  … 1剤分の詳細と、登録のある作物名の一覧（剤を選んだときに読む）
+#   data/famic/a/<品目ID>/<登録番号>.json … その品目の適用表（剤を選んだとき、選んでいる品目の分だけ読む）
+#   ※品目を増やしても、1回に読む量が増えないように品目ごとに分けている
 FAMIC_DIR = os.path.join(DATA_DIR, "famic")
 SEARCH_COLS = ["登録番号", "農薬の名称", "農薬の種類", "用途", "有効成分", "登録のある品目ID"]
 
@@ -267,7 +269,11 @@ def write_all(products, meta):
             ] for p in ordered],
         })
         for p in ordered:
-            dump(os.path.join(new_dir, "p", f"{p['登録番号']}.json"), p)
+            base = {k: v for k, v in p.items() if k != "適用"}
+            base["登録のある品目ID"] = sorted(p["適用"].keys())
+            dump(os.path.join(new_dir, "p", f"{p['登録番号']}.json"), base)
+            for cid, rows in p["適用"].items():
+                dump(os.path.join(new_dir, "a", cid, f"{p['登録番号']}.json"), rows)
         dump(meta_tmp, meta, pretty=True)
 
         # ここまで全部できたら入れ替える（meta.json は最後。データより先に日付だけ新しくならないように）

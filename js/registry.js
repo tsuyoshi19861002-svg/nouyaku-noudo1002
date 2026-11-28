@@ -4,7 +4,8 @@
  * データも必要になった時点で取りに行く：
  *   タブを開く → data/meta.json（取得日・品目一覧）
  *   検索する   → data/famic/search.json（全登録剤の一覧）
- *   剤を選ぶ   → data/famic/p/<登録番号>.json と data/rac.json
+ *   剤を選ぶ   → data/famic/p/<登録番号>.json（剤の詳細）、data/rac.json、
+ *                登録があれば data/famic/a/<品目ID>/<登録番号>.json（選んでいる品目の適用表だけ）
  */
 (function () {
   "use strict";
@@ -142,10 +143,16 @@
     const out = $("regDetail");
     out.innerHTML = '<div class="card"><p class="empty">読み込んでいます…</p></div>';
     out.scrollIntoView({ behavior: "smooth", block: "start" });
+    const c = crop;
     Promise.all([
       getJSON("data/famic/p/" + encodeURIComponent(no) + ".json"),
       getJSON("data/rac.json").catch(() => null), // RAC表が読めなくても登録内容は表示する（RACは全て要確認になる）
-    ]).then(([p, rac]) => renderProduct(p, rac))
+    ]).then(([p, rac]) => {
+      // 選んでいる品目に登録がある剤だけ、その品目の適用表を読む
+      const has = (p["登録のある品目ID"] || []).indexOf(c["ID"]) >= 0;
+      const rowsP = has ? getJSON("data/famic/a/" + c["ID"] + "/" + encodeURIComponent(no) + ".json") : Promise.resolve([]);
+      return rowsP.then((rows) => renderProduct(p, rac, rows));
+    })
       .catch((e) => { out.innerHTML = '<div class="card"><p class="error">' + esc(e.message) + "</p></div>"; });
   }
 
@@ -156,8 +163,7 @@
       (r.status === "ok" ? "" : '<span class="racnote">' + esc(r.detail) + "</span>");
   }
 
-  function renderProduct(p, rac) {
-    const rows = p["適用"][crop["ID"]] || [];
+  function renderProduct(p, rac, rows) {
     let html = '<div class="card">' +
       '<div class="dname">' + esc(p["農薬の名称"]) + "</div>" +
       '<div class="pmeta">登録番号 第' + esc(p["登録番号"]) + "号 ／ " + esc(p["用途"]) + " ／ " + esc(p["農薬の種類"]) + " ／ " + esc(p["登録を有する者の名称"]) + "</div>" +
