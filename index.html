@@ -243,8 +243,11 @@
   <footer>計算式：散布液量(L) ＝ 面積(10a換算) × 10a当たり液量 ／ 薬量 ＝ 散布液量 ÷ 希釈倍数</footer>
 </main>
 
+<!-- 計算式（js/calc.js）。単体テストと同じものを画面でも使う -->
+<script src="js/calc.js"></script>
 <script>
 (function () {
+  const C = window.NoyakuCalc;
   const $ = (id) => document.getElementById(id);
   const num = (el) => { const v = parseFloat(el.value); return isFinite(v) ? v : NaN; };
 
@@ -324,25 +327,22 @@
       return;
     }
 
-    const area10a = unit === "a" ? area / 10 : unit === "m2" ? area / 1000 : area;
-    const water = area10a * rate;          // L
-    const drug = water * 1000 / dil;       // mL または g
+    const r = C.dilution(area, unit, rate, dil, tank);
+    const area10a = r.area10a, water = r.water, drug = r.drug; // water: L ／ drug: mL または g
 
     let html =
       '<div class="big"><span class="k">散布液量（水）</span><span class="v">' + fmtL(water) + '<small>L</small></span></div>' +
       '<div class="big"><span class="k">薬剤の量</span><span class="v">' + fmt(drug) + '<small>' + unitF + '</small></span></div>';
 
-    if (!isNaN(tank) && tank > 0) {
-      const full = Math.floor(water / tank + 1e-9);
-      const rest = water - full * tank;
-      const perTank = tank * 1000 / dil;
+    if (r.tank) {
+      const full = r.tank.full, rest = r.tank.rest, perTank = r.tank.perTank;
       html += '<div class="tank">';
       if (full === 0) {
         html += 'タンク1杯未満です。水 <b>' + fmtL(water) + ' L</b> に薬剤 <b>' + fmt(drug) + ' ' + unitF + '</b>';
       } else {
         html += '満タン ' + tank + ' L：薬剤 <b>' + fmt(perTank) + ' ' + unitF + '</b> × <b>' + full + '杯</b>';
         if (rest > 0.05) {
-          html += '<br>残り ' + fmtL(rest) + ' L：薬剤 <b>' + fmt(rest * 1000 / dil) + ' ' + unitF + '</b>';
+          html += '<br>残り ' + fmtL(rest) + ' L：薬剤 <b>' + fmt(r.tank.restDrug) + ' ' + unitF + '</b>';
         }
       }
       html += '</div>';
@@ -367,7 +367,7 @@
       out.innerHTML = '<p class="error">0より大きい値を入れてください。</p>';
       return;
     }
-    const dil = water * 1000 / drug;
+    const dil = C.reverse(water, drug);
     out.innerHTML =
       '<div class="big"><span class="k">希釈倍数</span><span class="v">' + Math.round(dil).toLocaleString("ja-JP") + '<small>倍</small></span></div>' +
       '<div class="formula">' + fmtL(water) + ' L ÷ ' + fmt(drug) + ' ' + unitR + ' ＝ ' + Math.round(dil).toLocaleString("ja-JP") + ' 倍</div>';
