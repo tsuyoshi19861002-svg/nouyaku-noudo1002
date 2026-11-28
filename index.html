@@ -98,6 +98,10 @@
   .carry button { flex: 1; padding: 10px; font-size: 15px; font-weight: 700; border: 0; border-radius: 10px; background: var(--accent); color: #fff; cursor: pointer; }
   .linkok { border: 2px solid var(--accent); font-size: 14px; }
   .linkng { border: 2px solid var(--err); font-size: 14px; }
+  .inwarn:empty { display: none; }
+  .inwarn { margin-top: 6px; font-size: 14px; font-weight: 700; color: var(--err); }
+  .inwarn.caution { font-weight: 400; }
+  .linkcaution { border: 2px solid #e0b860; font-size: 14px; }
   .legal { font-size: 12px; color: var(--sub); }
   .legal p { margin: 4px 0; }
   code { font-size: 13px; background: #eef1ea; padding: 0 4px; border-radius: 4px; }
@@ -143,6 +147,7 @@
         <button type="button" data-v="500">500</button>
       </div>
       <div class="hint">登録内容（適用表）の「使用液量」の範囲内で入力してください。</div>
+      <div id="rateWarn" class="inwarn" aria-live="polite"></div>
 
       <label for="dil">希釈倍数</label>
       <div class="row">
@@ -157,6 +162,7 @@
         <button type="button" data-v="3000">3000</button>
         <button type="button" data-v="4000">4000</button>
       </div>
+      <div id="dilWarn" class="inwarn" aria-live="polite"></div>
 
       <label>薬剤の形態</label>
       <div class="seg" id="formSeg">

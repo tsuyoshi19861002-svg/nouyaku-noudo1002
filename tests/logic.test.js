@@ -163,3 +163,23 @@ test("「を除く」付き作物群の注意：品目が除かれていない�
   // 品目の作物名に無い作物群（果樹類など）は挙げない
   assert.deepEqual(L.exclusionGroupHints(["果樹類(ﾌﾞﾙｰﾍﾞﾘｰを除く)"], MELON, "ﾒﾛﾝ"), []);
 });
+
+// ---- 散布液量の範囲判定 ----
+test("使用液量の読み取り：L/10a の形だけを読む", () => {
+  assert.deepEqual(L.parseRate("100～300㍑/10a"), { min: 100, max: 300 });   // 「㍑」の1文字
+  assert.deepEqual(L.parseRate("150~500リットル/10a"), { min: 150, max: 500 });
+  assert.deepEqual(L.parseRate("100㍑/10a"), { min: 100, max: 100 });
+  for (const t of ["100～300mL/m2", "100～300mL/㎡", "25mL/株", "2㍑/㎡", "400株当り10～20㍑(1株当り25～50mL)", "-", "", null]) {
+    assert.equal(L.parseRate(t), null, String(t));
+  }
+});
+
+test("散布液量の範囲判定：範囲内・範囲外・未入力", () => {
+  const r = L.parseRate("100～300㍑/10a");
+  assert.equal(L.checkRate(100, r), "in");
+  assert.equal(L.checkRate(300, r), "in");
+  assert.equal(L.checkRate(500, r), "out");
+  assert.equal(L.checkRate(50, r), "out");
+  assert.equal(L.checkRate(NaN, r), "unknown");
+  assert.equal(L.checkRate(200, null), "unknown");
+});

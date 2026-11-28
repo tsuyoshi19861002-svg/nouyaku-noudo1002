@@ -327,7 +327,7 @@
   let linked = null; // { product, row, range }
 
   function carry(p, row, dil) {
-    linked = { product: p, row: row, range: L.parseDilution(row["希釈倍数使用量"]), crop: crop.label };
+    linked = { product: p, row: row, range: L.parseDilution(row["希釈倍数使用量"]), rateRange: L.parseRate(row["散布液量"]), crop: crop.label };
     const dilInput = $("dil");
     dilInput.value = String(dil);
     window.NoyakuShowTab("fwd");
@@ -336,14 +336,40 @@
     $("linkBox").scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  /** 計算タブに出す「照合中の登録内容」。倍率が範囲外なら赤い警告 */
+  /**
+   * 計算タブに出す「照合中の登録内容」。
+   * 倍率・散布液量が登録の範囲外（または未入力）なら赤い警告。散布液量の単位が違って判定できないときは黄色の注意。
+   * 枠が緑になるのは、判定できる項目がすべて範囲内のときだけ。
+   */
   function renderLink() {
     const box = $("linkBox");
-    if (!linked) { box.className = "hidden"; box.innerHTML = ""; return; }
+    const dilWarn = $("dilWarn"), rateWarn = $("rateWarn");
+    if (!linked) {
+      box.className = "hidden"; box.innerHTML = "";
+      dilWarn.textContent = ""; rateWarn.textContent = ""; rateWarn.className = "inwarn";
+      return;
+    }
     const v = parseFloat($("dil").value);
     const st = L.checkDilution(v, linked.range);
     const rangeText = linked.range.min === linked.range.max ? linked.range.min + "倍" : linked.range.min + "～" + linked.range.max + "倍";
-    box.className = "card " + (st === "in" ? "linkok" : "linkng");
+    // 散布液量（10a当たり）の判定
+    const rv = parseFloat($("rate").value);
+    const rr = linked.rateRange;
+    const rst = rr ? L.checkRate(rv, rr) : "skip";
+    const rrText = rr ? (rr.min === rr.max ? rr.min + " L/10a" : rr.min + "～" + rr.max + " L/10a") : "";
+    const rateRaw = linked.row["散布液量"] || "";
+    let rateMsg = "";
+    if (rst === "out") rateMsg = '<div class="alert"><b>入力した散布液量（' + esc(rv) + " L/10a）は登録の使用液量（" + rrText + "）の外です。</b></div>";
+    else if (rst === "unknown") rateMsg = '<div class="alert">10a当たりの散布液量を入れてください（登録の使用液量：' + rrText + "）。</div>";
+    else if (rst === "skip") rateMsg = '<div class="caution">使用液量' + (rateRaw && rateRaw !== "-" ? "「" + esc(rateRaw) + "」は10a当たりのリットルで書かれていないため" : "が登録に書かれていないため") + "、このページでは散布液量を判定していません。ラベルで確認してください。</div>";
+    const bad = st !== "in" || rst === "out" || rst === "unknown";
+    box.className = "card " + (bad ? "linkng" : rst === "skip" ? "linkcaution" : "linkok");
+    // 入力欄のすぐ下にも短い警告を出す（上の照合欄が画面の外にあっても気づけるように）
+    dilWarn.textContent = st === "out" ? "⚠ 登録の希釈倍数（" + rangeText + "）の範囲外です" : st === "unknown" ? "⚠ 希釈倍数を入れてください（登録：" + rangeText + "）" : "";
+    rateWarn.className = "inwarn" + (rst === "skip" ? " caution" : "");
+    rateWarn.textContent = rst === "out" ? "⚠ 登録の使用液量（" + rrText + "）の範囲外です" :
+      rst === "unknown" ? "⚠ 散布液量を入れてください（登録：" + rrText + "）" :
+      rst === "skip" ? "※ この登録の使用液量はL/10aで書かれていないため判定していません（ラベルで確認）" : "";
     box.innerHTML =
       "<b>" + esc(linked.product["農薬の名称"]) + "</b>（第" + esc(linked.product["登録番号"]) + "号）<br>" +
       esc(linked.row["作物名"]) + " ／ " + esc(linked.row["適用病害虫雑草名"]) + "<br>" +
@@ -352,6 +378,7 @@
       "使用時期：" + esc(linked.row["使用時期"] || "-") + "　本剤の使用回数：" + esc(linked.row["本剤の使用回数"] || "-") +
       (st === "out" ? '<div class="alert"><b>入力した倍率（' + esc(isFinite(v) ? v : "-") + "倍）は登録の範囲（" + rangeText + "）の外です。</b></div>" :
        st === "unknown" ? '<div class="alert">倍率を入れてください（登録の範囲：' + rangeText + "）。</div>" : "") +
+      rateMsg +
       '<p class="hint">ラベルと農林水産省「農薬登録情報提供システム」で確認してから使用してください。登録情報はFAMICのデータを加工したものです（出典と免責は「登録剤を調べる」タブに記載）。</p>' +
       '<button type="button" id="unlink" class="plain">照合をやめる</button>';
     $("unlink").onclick = () => { linked = null; renderLink(); };
@@ -373,6 +400,9 @@
     if (b) openProduct(b.dataset.no);
   });
   $("dil").addEventListener("input", () => { if (linked) renderLink(); });
+  $("rate").addEventListener("input", () => { if (linked) renderLink(); });
+  // 散布液量のクイック入力ボタン（値を入れるだけで input イベントが出ないため）も照合し直す
+  document.querySelectorAll('.chips[data-target="rate"] button').forEach((b) => b.addEventListener("click", () => { if (linked) renderLink(); }));
 
   init();
 })();

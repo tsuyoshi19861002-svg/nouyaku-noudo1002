@@ -42,6 +42,26 @@
     return value >= range.min && value <= range.max ? "in" : "out";
   }
 
+  /**
+   * 「使用液量」（散布液量）の表記から、10a当たりのリットル数の範囲を読み取る。
+   * 読み取るのは「100～300㍑/10a」「100㍑/10a」の形だけ（画面の入力欄が L/10a のため）。
+   * 「100～300mL/m2」「25mL/株」などの別の単位は換算せず null を返す（画面では判定せずラベルで確認と表示）。
+   */
+  function parseRate(text) {
+    const t = normExact(text).replace(/,/g, "").replace(/[〜~]/g, "~"); // NFKCで「㍑」は「リットル」になる
+    const m = t.match(/^(\d+(?:\.\d+)?)(?:~(\d+(?:\.\d+)?))?(?:リットル|L|l)\/10a$/);
+    if (!m) return null;
+    const a = parseFloat(m[1]);
+    const b = m[2] !== undefined ? parseFloat(m[2]) : a;
+    if (!(a > 0) || !(b > 0)) return null;
+    return { min: Math.min(a, b), max: Math.max(a, b) };
+  }
+
+  /** 入力した散布液量（L/10a）が登録の範囲内か。"in" / "out" / "unknown" */
+  function checkRate(value, range) {
+    return checkDilution(value, range); // 判定の仕方（範囲の両端を含む）は倍率と同じ
+  }
+
   /** データの古さ（日数）。取得日時（ISO形式）と現在時刻から計算する */
   function daysOld(fetchedIso, now) {
     const t = Date.parse(fetchedIso);
@@ -181,5 +201,5 @@
     });
   }
 
-  return { exclusionGroupHints, cropCondition, normExact, normSearch, parseDilution, checkDilution, daysOld, isStale, STALE_DAYS, cropMatches, searchProducts, mapTotals, racFor, findCropNames, rowsForCrop };
+  return { parseRate, checkRate, exclusionGroupHints, cropCondition, normExact, normSearch, parseDilution, checkDilution, daysOld, isStale, STALE_DAYS, cropMatches, searchProducts, mapTotals, racFor, findCropNames, rowsForCrop };
 });
