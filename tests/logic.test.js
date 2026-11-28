@@ -1,0 +1,165 @@
+// 登録剤検索の判定ロジックの単体テスト（node --test tests/ で実行）
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const L = require("../js/logic.js");
+
+// ---- 範囲判定 ----
+test("倍率の読み取り：「○倍」「○～○倍」だけを読む", () => {
+  assert.deepEqual(L.parseDilution("1000倍"), { min: 1000, max: 1000 });
+  assert.deepEqual(L.parseDilution("1000～2000倍"), { min: 1000, max: 2000 }); // 全角の波線
+  assert.deepEqual(L.parseDilution("1000〜2000倍"), { min: 1000, max: 2000 }); // 別の波線
+  assert.deepEqual(L.parseDilution("1,000～2,000倍"), { min: 1000, max: 2000 });
+  assert.deepEqual(L.parseDilution("１０００倍"), { min: 1000, max: 1000 });     // 全角数字
+  assert.deepEqual(L.parseDilution("2000～1000倍"), { min: 1000, max: 2000 });  // 逆順でも範囲は同じ
+});
+
+test("倍率の読み取り：倍率でない書き方は判定しない（null）", () => {
+  for (const t of ["原液", "2g/株", "4～6kg/10a", "<床土･堆肥>1穴当り3～5mL", "1000倍(ただし…)", "", null, "0倍", "倍"]) {
+    assert.equal(L.parseDilution(t), null, String(t));
+  }
+});
+
+test("範囲判定：範囲内・範囲外・境界", () => {
+  const r = L.parseDilution("1000～2000倍");
+  assert.equal(L.checkDilution(1000, r), "in");   // 下限ちょうど
+  assert.equal(L.checkDilution(1500, r), "in");
+  assert.equal(L.checkDilution(2000, r), "in");   // 上限ちょうど
+  assert.equal(L.checkDilution(999, r), "out");   // 濃すぎる
+  assert.equal(L.checkDilution(2001, r), "out");  // 薄すぎる
+  assert.equal(L.checkDilution(500, L.parseDilution("1000倍")), "out");
+  assert.equal(L.checkDilution(1000, L.parseDilution("1000倍")), "in");
+});
+
+test("範囲判定：入力が無い・範囲が読めないときは unknown（範囲内とは言わない）", () => {
+  const r = L.parseDilution("1000倍");
+  assert.equal(L.checkDilution(NaN, r), "unknown");
+  assert.equal(L.checkDilution(0, r), "unknown");
+  assert.equal(L.checkDilution(1000, null), "unknown");
+});
+
+// ---- 作物名の完全一致 ----
+const MELON = ["ﾒﾛﾝ", "うり科野菜類", "野菜類"];
+test("作物名：完全一致だけを採る", () => {
+  assert.ok(L.cropMatches("ﾒﾛﾝ", MELON));
+  assert.ok(L.cropMatches("野菜類", MELON));
+  assert.ok(L.cropMatches("うり科野菜類", MELON));
+});
+
+test("作物名：全角・半角の違いだけは同じとみなす", () => {
+  assert.ok(L.cropMatches("メロン", MELON));
+  assert.ok(L.cropMatches("ﾒﾛﾝ", ["メロン"]));
+  assert.ok(L.cropMatches(" ﾒﾛﾝ ", MELON)); // 前後の空白
+});
+
+test("作物名：部分一致・「を除く」・条件付きの表記は採らない", () => {
+  for (const n of [
+    "うり科野菜(すいか､きゅうり､ﾒﾛﾝ､にがうり､うり類(漬物用)を除く)",
+    "野菜類(きゅうり､なす､すいか､ﾒﾛﾝ､いちご､ばれいしょを除く)",
+    "ﾒﾛﾝ(施設栽培)", "漬物用ﾒﾛﾝ", "野菜類(施設栽培)", "うり科野菜", "めろん", "",
+  ]) {
+    assert.equal(L.cropMatches(n, MELON), false, n);
+  }
+});
+
+test("適用表の絞り込み：完全一致する行だけが残る", () => {
+  const table = { "列": ["作物名", "希釈倍数使用量"], "行": [
+    ["ﾒﾛﾝ", "2000倍"], ["きゅうり", "2000倍"], ["野菜類(ﾒﾛﾝを除く)", "1000倍"], ["野菜類", "1000倍"], ["ﾒﾛﾝ(施設栽培)", "3000倍"],
+  ] };
+  const rows = L.rowsForCrop(table, MELON);
+  assert.deepEqual(rows.map((r) => r["作物名"]), ["ﾒﾛﾝ", "野菜類"]);
+  assert.equal(rows[0]["希釈倍数使用量"], "2000倍");
+});
+
+// ---- 作物名のフリーワード検索 ----
+const CROPS = [
+  ["ﾒﾛﾝ", "a", 403], ["ﾒﾛﾝ(施設栽培)", "b", 2], ["漬物用ﾒﾛﾝ", "c", 30],
+  ["うり科野菜(すいか､きゅうり､ﾒﾛﾝ､にがうり､うり類(漬物用)を除く)", "d", 20],
+  ["ﾄﾏﾄ", "e", 585], ["ﾐﾆﾄﾏﾄ", "f", 386],
+];
+test("作物の候補：ひらがなでも探せ、完全一致を先頭に出す", () => {
+  const r = L.findCropNames(CROPS, "めろん");
+  assert.equal(r.hits[0].name, "ﾒﾛﾝ");
+  assert.equal(r.total, 4);
+});
+
+test("作物の候補：「を除く」の括弧の中だけに出る表記は選べない", () => {
+  const r = L.findCropNames(CROPS, "メロン");
+  const ex = r.hits.find((h) => h.name.startsWith("うり科野菜"));
+  assert.equal(ex.blocked, true);
+  assert.equal(r.hits[r.hits.length - 1], ex); // 一番下に並ぶ
+  assert.equal(r.hits.find((h) => h.name === "ﾒﾛﾝ(施設栽培)").blocked, false);
+  assert.equal(r.hits.find((h) => h.name === "漬物用ﾒﾛﾝ").blocked, false);
+});
+
+// ---- 農薬名の検索 ----
+const ROWS = [
+  ["20574", "ｱﾐｽﾀｰ20ﾌﾛｱﾌﾞﾙ", "ｱｿﾞｷｼｽﾄﾛﾋﾞﾝ水和剤", "殺菌剤", ["ｱｿﾞｷｼｽﾄﾛﾋﾞﾝ"], []],
+  ["21813", "協友ｱﾐｽﾀｰｴｲﾄ", "ｱｿﾞｷｼｽﾄﾛﾋﾞﾝ水和剤", "殺菌剤", ["ｱｿﾞｷｼｽﾄﾛﾋﾞﾝ"], []],
+  ["16823", "ﾀﾞｺﾆｰﾙ1000", "TPN水和剤", "殺菌剤", ["TPN"], []],
+];
+test("農薬名の検索：ひらがな・全角・名称の一部・種類名・成分名・登録番号", () => {
+  assert.equal(L.searchProducts(ROWS, "あみすたー").total, 2);
+  assert.equal(L.searchProducts(ROWS, "アミスター").hits[0][0], "20574"); // 先頭一致が上
+  assert.equal(L.searchProducts(ROWS, "tpn").hits[0][0], "16823");
+  assert.equal(L.searchProducts(ROWS, "アゾキシ").total, 2);
+  assert.equal(L.searchProducts(ROWS, "16823").hits[0][0], "16823");
+  assert.equal(L.searchProducts(ROWS, "  ").total, 0);
+});
+
+// ---- 総使用回数の対応づけ ----
+test("総使用回数：基本部の順に①②…を対応づける", () => {
+  const ings = [{ "有効成分": "A", "総使用回数における有効成分": "A" }, { "有効成分": "B", "総使用回数における有効成分": "B" }];
+  const t = L.mapTotals(ings, ["3回以内", "2回以内", "", "", ""]);
+  assert.equal(t.ok, true);
+  assert.deepEqual(t.items, [{ name: "A", value: "3回以内" }, { name: "B", value: "2回以内" }]);
+});
+
+test("総使用回数：数が合わなければ対応づけない（ok:false）", () => {
+  const ings = [{ "有効成分": "A", "総使用回数における有効成分": "A" }];
+  assert.equal(L.mapTotals(ings, ["3回以内", "2回以内", "", "", ""]).ok, false);
+  assert.equal(L.mapTotals(ings, ["", "2回以内", "", "", ""]).ok, false); // 飛び飛び
+  assert.deepEqual(L.mapTotals(ings, ["", "", "", "", ""]), { ok: true, items: [] });
+});
+
+// ---- データの古さ ----
+test("取得日：14日以上で古いと判定、読めない日付も古い扱い", () => {
+  const now = new Date("2026-12-15T06:00:00+09:00");
+  assert.equal(L.isStale("2026-12-02T06:00:00+09:00", now), false); // 13日
+  assert.equal(L.isStale("2026-12-01T06:00:00+09:00", now), true);  // 14日
+  assert.equal(L.isStale("壊れた日付", now), true);
+});
+
+// ---- RACコード・作物名の条件 ----
+test("RACコード：区分あり・区分要確認・対象外・掲載なし", () => {
+  const rac = {
+    "アゾキシストロビン": { "状態": "区分あり", "表記": "11", "コード": [{ "コード": "11", "区分": "FRAC" }] },
+    "硫黄": { "状態": "区分あり", "表記": "UN(I*), M2(F*)", "コード": [{ "コード": "UN", "区分": "IRAC" }, { "コード": "M2", "区分": "FRAC" }] },
+    "シアントラニリプロール": { "状態": "区分要確認", "表記": "28", "コード": [{ "コード": "28", "区分": null }] },
+    "ジベレリン": { "状態": "対象外", "表記": "「-(植)」", "説明": "RACコード対象外（植物成長調整剤）" },
+  };
+  assert.equal(L.racFor(rac, "ｱｿﾞｷｼｽﾄﾛﾋﾞﾝ").label, "FRAC 11"); // 半角でも引ける
+  assert.equal(L.racFor(rac, "硫黄").label, "IRAC UN / FRAC M2");    // 複数コード
+  assert.equal(L.racFor(rac, "ｼｱﾝﾄﾗﾆﾘﾌﾟﾛｰﾙ").status, "区分要確認");
+  assert.equal(L.racFor(rac, "ｼﾞﾍﾞﾚﾘﾝ").status, "対象外");
+  assert.equal(L.racFor(rac, "未知の成分").status, "要確認");
+  assert.equal(L.racFor(null, "ｱｿﾞｷｼｽﾄﾛﾋﾞﾝ").status, "要確認"); // 表が読めないとき
+});
+
+test("作物名の条件：施設栽培・露地栽培・その他の括弧に注意文を出す", () => {
+  assert.match(L.cropCondition("なす科果菜類(施設栽培)"), /施設栽培.*露地栽培では使えません/);
+  assert.match(L.cropCondition("ﾒﾛﾝ(露地栽培(ﾄﾝﾈﾙ･ﾏﾙﾁ栽培))"), /露地栽培.*施設栽培では使えません/);
+  assert.match(L.cropCondition("あぶらな科野菜(花蕾及び茎)"), /条件/);
+  assert.equal(L.cropCondition("ﾒﾛﾝ"), null);
+});
+
+test("「を除く」付き作物群の注意：品目が除かれていない作物群だけを挙げる", () => {
+  const reg = [
+    "麦類", "野菜類(ﾄﾏﾄ､ﾐﾆﾄﾏﾄを除く)", "野菜類(きゅうり､なす､すいか､ﾒﾛﾝ､いちごを除く)",
+    "うり科野菜(すいか､きゅうり､ﾒﾛﾝを除く)", "果樹類(ﾌﾞﾙｰﾍﾞﾘｰを除く)", "野菜類",
+  ];
+  assert.deepEqual(L.exclusionGroupHints(reg, MELON, "ﾒﾛﾝ"), ["野菜類(ﾄﾏﾄ､ﾐﾆﾄﾏﾄを除く)"]);
+  // 全角で設定していても、除外の中の半角「ﾒﾛﾝ」を見つける
+  assert.deepEqual(L.exclusionGroupHints(reg, ["メロン", "野菜類"], "メロン"), ["野菜類(ﾄﾏﾄ､ﾐﾆﾄﾏﾄを除く)"]);
+  // 品目の作物名に無い作物群（果樹類など）は挙げない
+  assert.deepEqual(L.exclusionGroupHints(["果樹類(ﾌﾞﾙｰﾍﾞﾘｰを除く)"], MELON, "ﾒﾛﾝ"), []);
+});

@@ -1,0 +1,81 @@
+# 農薬登録データ（FAMIC）とRACコード表（クロップライフジャパン）を週1回取り込み、data/ を更新する。
+#
+# - 毎週月曜 6:00（日本時間）に自動実行。GitHubの混雑で数十分遅れることがある。
+# - 「Actions」タブ →「農薬登録データの自動更新」→「Run workflow」で手動実行もできる。
+# - 取得や解析に失敗した場合、スクリプトは data/ を上書きしない（前回のデータのまま公開を続ける）。
+#   画面の「データ取得日」が古くなるので、14日以上たつと赤い警告で気づける。
+# - 実行記録（data/update_status.json）は毎回コミットする。
+#   GitHubは60日間リポジトリに動きが無いと定期実行を止めるため、その対策。
+# - どちらかの取得に失敗したら、最後にこのワークフローを「失敗」にする（GitHubからメールで通知される）。
+name: 農薬登録データの自動更新
+
+on:
+  schedule:
+    - cron: "0 21 * * 0"   # 日曜 21:00 UTC ＝ 月曜 6:00 日本時間
+  workflow_dispatch:        # 手動実行
+
+permissions:
+  contents: write   # data/ をコミットするため
+  pages: write      # 公開ページの再構築を依頼するため
+
+concurrency:
+  group: update-data
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: リポジトリを取得
+        uses: actions/checkout@v5
+
+      - name: Pythonを準備
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: 必要なライブラリを入れる
+        run: pip install -r requirements.txt
+
+      - name: FAMICの農薬登録データを取得
+        id: famic
+        continue-on-error: true   # 失敗しても後の手順（記録・コミット）は続ける
+        run: python3 scripts/fetch_famic.py
+
+      - name: RACコード表を取得
+        id: rac
+        continue-on-error: true
+        run: python3 scripts/fetch_rac.py
+
+      - name: 実行記録を書く
+        if: always()
+        run: python3 scripts/write_status.py "${{ steps.famic.outcome }}" "${{ steps.rac.outcome }}"
+
+      - name: 変更をコミット
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/
+          if git diff --cached --quiet; then
+            echo "変更はありません"
+            exit 0
+          fi
+          git commit -m "農薬登録データを自動更新（FAMIC: ${{ steps.famic.outcome }} / RAC: ${{ steps.rac.outcome }}）"
+          git push
+
+      - name: 公開ページの再構築を依頼
+        # 「ブランチから公開」の設定では、上のコミットだけで反映されないことがあるため念のため依頼する。
+        # 公開方式によっては不要・不可のため、失敗しても無視する。
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/pages/builds" || echo "再構築の依頼はできませんでした（公開方式によっては不要です）"
+
+      - name: 取得に失敗していたら知らせる
+        if: steps.famic.outcome == 'failure' || steps.rac.outcome == 'failure'
+        run: |
+          echo "::error::データの取得に失敗しました。公開中のデータは前回のままです。上のログを確認してください。"
+          exit 1

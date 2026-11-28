@@ -1,0 +1,30 @@
+# 単体テスト。Pull Request と main への push のたびに自動で実行する（手動実行も可）。
+name: 単体テスト
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: 必要なライブラリを入れる
+        run: pip install -r requirements.txt
+      - name: 計算・判定のテスト（JavaScript）
+        run: node --test tests/*.test.js
+      - name: データ取得のテスト（Python）
+        run: python3 -m unittest discover -s tests -v

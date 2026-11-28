@@ -59,21 +59,66 @@
   .note { background: var(--warn-soft); border-color: #f0d9a6; font-size: 14px; color: var(--warn); }
   .note ul { margin: 6px 0 0; padding-left: 20px; }
   .hidden { display: none; }
+  /* ---- 登録剤を調べる ---- */
+  input[type=search] {
+    width: 100%; font-size: 18px; padding: 10px 12px;
+    border: 1px solid var(--line); border-radius: 10px; background: #fbfcfa;
+  }
+  input[type=search]:focus { outline: 2px solid var(--accent); border-color: var(--accent); }
+  #regCrop { width: 100%; }
+  .alert { background: #fdeaea; border: 2px solid var(--err); color: var(--err); border-radius: 10px; padding: 10px 12px; margin: 8px 0; font-size: 15px; }
+  .caution { background: var(--warn-soft); border: 2px solid #e0b860; color: var(--warn); border-radius: 10px; padding: 10px 12px; margin: 8px 0; font-size: 14px; }
+  .caution ul { margin: 4px 0; padding-left: 20px; word-break: break-all; }
+  .dataday { background: var(--accent-soft); border-radius: 10px; padding: 8px 12px; font-size: 14px; }
+  .plain { margin-top: 8px; padding: 8px 12px; font-size: 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--sub); cursor: pointer; }
+  .wide { width: 100%; padding: 11px 12px; font-size: 15px; border: 1px solid var(--accent); border-radius: 10px; background: #fff; color: var(--accent); cursor: pointer; margin-top: 10px; }
+  .plist { list-style: none; margin: 6px 0 0; padding: 0; }
+  .plist li { border-top: 1px solid var(--line); }
+  .plist li.grp { font-size: 13px; font-weight: 700; color: var(--sub); padding: 10px 2px 4px; }
+  .plist button { width: 100%; text-align: left; background: none; border: 0; padding: 10px 2px; cursor: pointer; color: var(--ink); font-size: 16px; }
+  .blocked { padding: 10px 2px; color: var(--sub); }
+  .pname { font-weight: 700; margin-right: 6px; }
+  .pmeta { display: block; font-size: 13px; color: var(--sub); }
+  .badge { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; vertical-align: 2px; }
+  .badge.ok { background: var(--accent-soft); color: var(--accent); border: 1px solid #c5dcc2; }
+  .badge.ng { background: #fdeaea; color: var(--err); border: 1px solid #f0bcbc; }
+  .dname { font-size: 20px; font-weight: 700; }
+  table.ing, table.kv { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 14px; }
+  table.ing th, table.ing td { border-bottom: 1px solid var(--line); padding: 6px 4px; text-align: left; vertical-align: top; }
+  table.ing th { font-size: 12px; color: var(--sub); font-weight: 600; }
+  table.kv th { width: 7.5em; font-size: 13px; color: var(--sub); font-weight: 600; text-align: left; padding: 5px 6px 5px 0; vertical-align: top; }
+  table.kv td { padding: 5px 0; border-bottom: 1px dashed var(--line); word-break: break-all; }
+  .rac { display: inline-block; font-weight: 700; color: var(--accent); }
+  .rac.chk { color: var(--warn); }
+  .rac.na { color: var(--sub); font-weight: 600; }
+  .racnote { display: block; font-size: 12px; color: var(--warn); }
+  .src { font-size: 12px; color: var(--sub); margin: 8px 0 0; }
+  .crops { font-size: 13px; color: var(--sub); word-break: break-all; }
+  .carry { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .carry button { flex: 1; padding: 10px; font-size: 15px; font-weight: 700; border: 0; border-radius: 10px; background: var(--accent); color: #fff; cursor: pointer; }
+  .linkok { border: 2px solid var(--accent); font-size: 14px; }
+  .linkng { border: 2px solid var(--err); font-size: 14px; }
+  .legal { font-size: 12px; color: var(--sub); }
+  .legal p { margin: 4px 0; }
+  code { font-size: 13px; background: #eef1ea; padding: 0 4px; border-radius: 4px; }
   footer { font-size: 12px; color: var(--sub); text-align: center; margin-top: 18px; }
 </style>
 </head>
 <body>
 <main>
   <h1>農薬 希釈計算</h1>
-  <p class="lead">面積と希釈倍数から、水の量と薬剤の量を計算します。</p>
+  <p class="lead">面積と希釈倍数から、水の量と薬剤の量を計算します。登録内容の検索もできます。</p>
 
   <div class="tabs">
     <button id="tabFwd" class="on" type="button">薬量を計算</button>
     <button id="tabRev" type="button">倍率を逆算</button>
+    <button id="tabReg" type="button">登録剤を調べる</button>
   </div>
 
   <!-- 薬量を計算 -->
   <section id="fwd">
+    <!-- 登録剤から倍率を引き継いだときに、照合中の登録内容を表示する（js/registry.js が使う） -->
+    <div id="linkBox" class="hidden" aria-live="polite"></div>
     <div class="card">
       <label for="area">散布する面積</label>
       <div class="row">
@@ -158,6 +203,36 @@
     </div>
   </section>
 
+  <!-- 登録剤を調べる（このタブを開いたときに js/ を読み込む） -->
+  <section id="reg" class="hidden">
+    <div class="card">
+      <div id="regStatus"></div>
+      <label for="regCrop">品目</label>
+      <select id="regCrop"></select>
+      <div class="hint" id="regCropNames"></div>
+      <label for="cropQuery">その他の作物をフリーワードで探す</label>
+      <input id="cropQuery" type="search" autocomplete="off" placeholder="例 とまと、ほうれんそう、水稲">
+      <div id="cropResults"></div>
+      <label for="regQuery">農薬名・有効成分名・種類名・登録番号で検索</label>
+      <input id="regQuery" type="search" autocomplete="off" placeholder="例 あみすたー、TPN、24000">
+      <button type="button" id="regListBtn" class="wide">この品目に登録のある剤を一覧で見る</button>
+    </div>
+    <div class="card" id="regResultsCard"><div id="regResults"><p class="empty">名前の一部を入れると候補が出ます。</p></div></div>
+    <div id="regDetail"></div>
+    <div class="card note">
+      <b>登録情報について</b>
+      <ul>
+        <li>作物群での登録は一部表示されない場合があります。</li>
+        <li>使用前に必ずラベルを確認してください。最新の登録内容は農林水産省「<a href="https://pesticide.maff.go.jp/" target="_blank" rel="noopener">農薬登録情報提供システム</a>」で確認できます。</li>
+      </ul>
+    </div>
+    <div class="card legal">
+      <p>本ページの情報はFAMICのホームページから入手したデータを複製・改変したものです。</p>
+      <p>FAMICは本ページの利用により生じた損害について責任を負いません。</p>
+      <p>出典：独立行政法人農林水産消費安全技術センター（FAMIC）「<a href="https://www.acis.famic.go.jp/ddata/index2.htm" target="_blank" rel="noopener">農薬登録情報ダウンロード</a>」</p>
+    </div>
+  </section>
+
   <div class="card note">
     <b>使う前に必ず確認</b>
     <ul>
@@ -170,8 +245,11 @@
   <footer>計算式：散布液量(L) ＝ 面積(10a換算) × 10a当たり液量 ／ 薬量 ＝ 散布液量 ÷ 希釈倍数</footer>
 </main>
 
+<!-- 計算式（js/calc.js）。単体テストと同じものを画面でも使う -->
+<script src="js/calc.js"></script>
 <script>
 (function () {
+  const C = window.NoyakuCalc;
   const $ = (id) => document.getElementById(id);
   const num = (el) => { const v = parseFloat(el.value); return isFinite(v) ? v : NaN; };
 
@@ -187,9 +265,31 @@
     return (Math.round(v * 10) / 10).toFixed(1);
   }
 
-  // タブ
-  $("tabFwd").onclick = () => { $("tabFwd").classList.add("on"); $("tabRev").classList.remove("on"); $("fwd").classList.remove("hidden"); $("rev").classList.add("hidden"); };
-  $("tabRev").onclick = () => { $("tabRev").classList.add("on"); $("tabFwd").classList.remove("on"); $("rev").classList.remove("hidden"); $("fwd").classList.add("hidden"); };
+  // タブ（「登録剤を調べる」は初めて開いたときに js/ を読み込む）
+  const TABS = { fwd: "tabFwd", rev: "tabRev", reg: "tabReg" };
+  let regLoaded = false;
+  function loadScript(src) {
+    return new Promise((ok, ng) => {
+      const s = document.createElement("script");
+      s.src = src; s.onload = ok; s.onerror = () => ng(new Error(src));
+      document.head.appendChild(s);
+    });
+  }
+  function showTab(name) {
+    Object.keys(TABS).forEach((k) => {
+      $(TABS[k]).classList.toggle("on", k === name);
+      $(k).classList.toggle("hidden", k !== name);
+    });
+    if (name === "reg" && !regLoaded) {
+      regLoaded = true;
+      loadScript("js/logic.js").then(() => loadScript("js/registry.js")).catch(() => {
+        regLoaded = false;
+        $("regStatus").innerHTML = '<p class="error">検索機能を読み込めませんでした。通信状態を確認して、もう一度タブを開いてください。</p>';
+      });
+    }
+  }
+  window.NoyakuShowTab = showTab;
+  Object.keys(TABS).forEach((k) => { $(TABS[k]).onclick = () => showTab(k); });
 
   // クイック入力ボタン
   document.querySelectorAll(".chips").forEach((box) => {
@@ -229,25 +329,22 @@
       return;
     }
 
-    const area10a = unit === "a" ? area / 10 : unit === "m2" ? area / 1000 : area;
-    const water = area10a * rate;          // L
-    const drug = water * 1000 / dil;       // mL または g
+    const r = C.dilution(area, unit, rate, dil, tank);
+    const area10a = r.area10a, water = r.water, drug = r.drug; // water: L ／ drug: mL または g
 
     let html =
       '<div class="big"><span class="k">散布液量（水）</span><span class="v">' + fmtL(water) + '<small>L</small></span></div>' +
       '<div class="big"><span class="k">薬剤の量</span><span class="v">' + fmt(drug) + '<small>' + unitF + '</small></span></div>';
 
-    if (!isNaN(tank) && tank > 0) {
-      const full = Math.floor(water / tank + 1e-9);
-      const rest = water - full * tank;
-      const perTank = tank * 1000 / dil;
+    if (r.tank) {
+      const full = r.tank.full, rest = r.tank.rest, perTank = r.tank.perTank;
       html += '<div class="tank">';
       if (full === 0) {
         html += 'タンク1杯未満です。水 <b>' + fmtL(water) + ' L</b> に薬剤 <b>' + fmt(drug) + ' ' + unitF + '</b>';
       } else {
         html += '満タン ' + tank + ' L：薬剤 <b>' + fmt(perTank) + ' ' + unitF + '</b> × <b>' + full + '杯</b>';
         if (rest > 0.05) {
-          html += '<br>残り ' + fmtL(rest) + ' L：薬剤 <b>' + fmt(rest * 1000 / dil) + ' ' + unitF + '</b>';
+          html += '<br>残り ' + fmtL(rest) + ' L：薬剤 <b>' + fmt(r.tank.restDrug) + ' ' + unitF + '</b>';
         }
       }
       html += '</div>';
@@ -272,7 +369,7 @@
       out.innerHTML = '<p class="error">0より大きい値を入れてください。</p>';
       return;
     }
-    const dil = water * 1000 / drug;
+    const dil = C.reverse(water, drug);
     out.innerHTML =
       '<div class="big"><span class="k">希釈倍数</span><span class="v">' + Math.round(dil).toLocaleString("ja-JP") + '<small>倍</small></span></div>' +
       '<div class="formula">' + fmtL(water) + ' L ÷ ' + fmt(drug) + ' ' + unitR + ' ＝ ' + Math.round(dil).toLocaleString("ja-JP") + ' 倍</div>';
