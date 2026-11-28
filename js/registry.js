@@ -352,7 +352,7 @@
       "使用時期：" + esc(linked.row["使用時期"] || "-") + "　本剤の使用回数：" + esc(linked.row["本剤の使用回数"] || "-") +
       (st === "out" ? '<div class="alert"><b>入力した倍率（' + esc(isFinite(v) ? v : "-") + "倍）は登録の範囲（" + rangeText + "）の外です。</b></div>" :
        st === "unknown" ? '<div class="alert">倍率を入れてください（登録の範囲：' + rangeText + "）。</div>" : "") +
-      '<p class="hint">ラベルと農林水産省「農薬登録情報提供システム」で確認してから使用してください。</p>' +
+      '<p class="hint">ラベルと農林水産省「農薬登録情報提供システム」で確認してから使用してください。登録情報はFAMICのデータを加工したものです（出典と免責は「登録剤を調べる」タブに記載）。</p>' +
       '<button type="button" id="unlink" class="plain">照合をやめる</button>';
     $("unlink").onclick = () => { linked = null; renderLink(); };
   }
