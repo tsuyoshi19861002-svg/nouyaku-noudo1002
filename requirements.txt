@@ -1,0 +1,2 @@
+# Pythonの追加ライブラリ（RACコード表のExcelを読むため）
+openpyxl==3.1.5
