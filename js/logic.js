@@ -1,0 +1,116 @@
+/*
+ * 登録剤検索の「計算・判定」部分。画面の操作とは切り離して、単体テストできるようにしている。
+ * ブラウザでは window.NoyakuLogic、Node.js（テスト）では require() で使う。
+ */
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory();
+  else root.NoyakuLogic = factory();
+})(typeof self !== "undefined" ? self : this, function () {
+  "use strict";
+
+  /** 比較用の正規化：全角・半角の違いだけを吸収する（作物名・成分名の照合に使う。完全一致用） */
+  function normExact(s) {
+    return String(s == null ? "" : s).normalize("NFKC").trim();
+  }
+
+  /** 検索用の正規化：全角半角・ひらがなカタカナ・大文字小文字・空白の違いを吸収する（農薬名の検索だけに使う） */
+  function normSearch(s) {
+    return normExact(s)
+      .replace(/[ぁ-ゖ]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60)) // ひらがな→カタカナ
+      .toLowerCase()
+      .replace(/\s+/g, "");
+  }
+
+  /**
+   * 「希釈倍数使用量」の表記から倍率の範囲を読み取る。
+   * 読み取るのは「1000倍」「1000～2000倍」の形だけ。それ以外（g/株、原液、条件付きの表記など）は null を返し、
+   * 画面では範囲判定をせずに「ラベルで確認」と表示する（読み違えるより判定しない方が安全なため）。
+   */
+  function parseDilution(text) {
+    const t = normExact(text).replace(/,/g, "").replace(/[〜~]/g, "~");
+    const m = t.match(/^(\d+(?:\.\d+)?)倍$/) || t.match(/^(\d+(?:\.\d+)?)~(\d+(?:\.\d+)?)倍$/);
+    if (!m) return null;
+    const a = parseFloat(m[1]);
+    const b = m[2] !== undefined ? parseFloat(m[2]) : a;
+    if (!(a > 0) || !(b > 0)) return null;
+    return { min: Math.min(a, b), max: Math.max(a, b) };
+  }
+
+  /** 入力した倍率が登録の範囲内か。"in" / "out" / "unknown"（範囲が読めない・入力が無い） */
+  function checkDilution(value, range) {
+    if (!range || typeof value !== "number" || !isFinite(value) || value <= 0) return "unknown";
+    return value >= range.min && value <= range.max ? "in" : "out";
+  }
+
+  /** データの古さ（日数）。取得日時（ISO形式）と現在時刻から計算する */
+  function daysOld(fetchedIso, now) {
+    const t = Date.parse(fetchedIso);
+    if (isNaN(t)) return Infinity; // 読めない日付は「古い」とみなす（安全側）
+    return Math.floor(((now ? now.getTime() : Date.now()) - t) / 86400000);
+  }
+  const STALE_DAYS = 14;
+  function isStale(fetchedIso, now) {
+    return daysOld(fetchedIso, now) >= STALE_DAYS;
+  }
+
+  /**
+   * 作物名の完全一致（全角・半角の違いのみ同一視）。
+   * 「ﾒﾛﾝを除く」のような表記を拾わないよう、部分一致は使わない。
+   */
+  function cropMatches(cropName, targets) {
+    const k = normExact(cropName);
+    return targets.some((t) => normExact(t) === k);
+  }
+
+  /**
+   * 検索用一覧（search.json の「剤」配列）から、検索語に合う剤を探す。
+   * 対象：農薬の名称・種類名・有効成分名・登録番号。名称の先頭一致を上に並べる。
+   */
+  function searchProducts(rows, query, limit) {
+    const q = normSearch(query);
+    if (!q) return { hits: [], total: 0 };
+    const scored = [];
+    for (const r of rows) {
+      const name = normSearch(r[1]);
+      let score = -1;
+      if (r[0] === q) score = 0;                       // 登録番号の完全一致
+      else if (name.startsWith(q)) score = 1;          // 名称の先頭一致
+      else if (name.includes(q)) score = 2;            // 名称の一部
+      else if (normSearch(r[2]).includes(q)) score = 3; // 種類名
+      else if (r[4].some((i) => normSearch(i).includes(q))) score = 4; // 有効成分名
+      if (score >= 0) scored.push([score, r]);
+    }
+    scored.sort((a, b) => a[0] - b[0] || a[1][1].localeCompare(b[1][1], "ja"));
+    return { hits: scored.slice(0, limit || 50).map((x) => x[1]), total: scored.length };
+  }
+
+  /**
+   * 適用表の「有効成分①〜⑤を含む農薬の総使用回数」を成分名に対応づける。
+   * 基本部で「総使用回数における有効成分」が書かれている成分を、並び順に①②…と対応させる。
+   * 数が合わないときは対応づけをせず、ok:false を返す（画面では①②…のまま表示して要確認とする）。
+   */
+  function mapTotals(ingredients, totals) {
+    const counted = ingredients.filter((i) => normExact(i["総使用回数における有効成分"]) !== "");
+    const values = totals.map((v) => normExact(v) === "" ? null : v);
+    const filled = values.filter((v) => v !== null).length;
+    if (filled === 0) return { ok: true, items: [] };
+    if (filled !== counted.length || values.slice(0, filled).some((v) => v === null)) {
+      return { ok: false, items: values.map((v, i) => ({ name: "有効成分" + "①②③④⑤"[i], value: v })).filter((x) => x.value !== null) };
+    }
+    return { ok: true, items: counted.map((ing, i) => ({ name: ing["総使用回数における有効成分"], value: values[i] })) };
+  }
+
+  /** RACコード表（rac.json の「成分」）から1成分の表示内容を作る */
+  function racFor(racTable, ingredientName) {
+    const e = racTable ? racTable[normExact(ingredientName)] : null;
+    if (!e) return { status: "要確認", label: "要確認", detail: "RACコード検索表に掲載なし" };
+    if (e["状態"] === "対象外") return { status: "対象外", label: "対象外", detail: e["説明"] };
+    if (e["状態"] === "要確認") return { status: "要確認", label: "要確認", detail: e["理由"] || "" };
+    const parts = (e["コード"] || []).filter((p) => p["コード"]);
+    const label = parts.map((p) => (p["区分"] ? p["区分"] + " " : "") + p["コード"]).join(" / ");
+    if (e["状態"] === "区分要確認") return { status: "区分要確認", label: label, detail: "FRAC/IRAC/HRACの区分は要確認（表記：" + e["表記"] + "）" };
+    return { status: "ok", label: label, detail: "表記：" + e["表記"] };
+  }
+
+  return { normExact, normSearch, parseDilution, checkDilution, daysOld, isStale, STALE_DAYS, cropMatches, searchProducts, mapTotals, racFor };
+});
