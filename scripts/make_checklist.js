@@ -61,7 +61,7 @@ PRODUCTS.forEach((no, i) => {
   md += "|---|---|---|---|---|---|---|---|---|---|---|\n";
   rows.forEach((a, j) => {
     const t = L.mapTotals(p["有効成分"], a["総使用回数"]);
-    const totals = t.items.length ? t.items.map((x) => `${x.name}:${x.value}`).join("<br>") + (t.ok ? "" : "<br>（対応づけ不可）") : "-";
+    const totals = t.missing ? "⚠データに記載なし（要確認）" : t.items.length ? t.items.map((x) => `${x.name}:${x.value}`).join("<br>") + (t.ok ? "" : "<br>（対応づけ不可）") : "記載なし";
     const cond = L.cropCondition(a["作物名"]);
     md += `| ${j + 1} | ${cell(a["作物名"])}${cond ? "<br>⚠" + cell(cond) : ""} | ${cell(a["適用病害虫雑草名"])} | ${cell(a["希釈倍数使用量"])} | ${cell(a["散布液量"])} | ${cell(a["使用時期"])} | ${cell(a["本剤の使用回数"])} | ${totals} | ☐ | ☐ |  |\n`;
   });
