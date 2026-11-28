@@ -318,7 +318,8 @@
   }
 
     function totalsHTML(t) {
-    if (!t.items.length) return "-";
+    if (t.missing) return '<span class="caution-inline">総使用回数がデータにありません。ラベルで確認してください。</span>';
+    if (!t.items.length) return "記載なし（ラベルで確認）";
     return t.items.map((x) => esc(x.name) + "：" + esc(x.value)).join("<br>") +
       (t.ok ? "" : '<br><span class="racnote">成分との対応を確認できません。ラベルで確認してください。</span>');
   }

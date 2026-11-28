@@ -113,7 +113,11 @@
     const counted = ingredients.filter((i) => normExact(i["総使用回数における有効成分"]) !== "");
     const values = totals.map((v) => normExact(v) === "" ? null : v);
     const filled = values.filter((v) => v !== null).length;
-    if (filled === 0) return { ok: true, items: [] };
+    if (filled === 0) {
+      // すべて空欄。数える成分が基本部にあるのに空欄なら、データの欠けの可能性があるので要確認（missing）。
+      // 数える成分が無いとき（展着剤など）も「回数制限なし」とは決めつけず、記載なし（none）として扱う。
+      return counted.length ? { ok: false, items: [], missing: true } : { ok: true, items: [], none: true };
+    }
     if (filled !== counted.length || values.slice(0, filled).some((v) => v === null)) {
       return { ok: false, items: values.map((v, i) => ({ name: "有効成分" + "①②③④⑤"[i], value: v })).filter((x) => x.value !== null) };
     }

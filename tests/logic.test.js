@@ -118,7 +118,11 @@ test("総使用回数：数が合わなければ対応づけない（ok:false）
   const ings = [{ "有効成分": "A", "総使用回数における有効成分": "A" }];
   assert.equal(L.mapTotals(ings, ["3回以内", "2回以内", "", "", ""]).ok, false);
   assert.equal(L.mapTotals(ings, ["", "2回以内", "", "", ""]).ok, false); // 飛び飛び
-  assert.deepEqual(L.mapTotals(ings, ["", "", "", "", ""]), { ok: true, items: [] });
+  // 数える成分があるのに全部空欄 → 要確認（missing）
+  assert.deepEqual(L.mapTotals(ings, ["", "", "", "", ""]), { ok: false, items: [], missing: true });
+  // 数える成分が無い（展着剤など）で全部空欄 → 記載なし（none）。「制限なし」とはしない
+  const spreader = [{ "有効成分": "X", "総使用回数における有効成分": "" }];
+  assert.deepEqual(L.mapTotals(spreader, ["", "", "", "", ""]), { ok: true, items: [], none: true });
 });
 
 // ---- データの古さ ----
