@@ -111,7 +111,7 @@ class TestCropMatch(unittest.TestCase):
         self.assertEqual(crops["メロン"]["一致した作物名と行数"], {"ﾒﾛﾝ": 1, "野菜類": 1})
         self.assertEqual(warnings, [])
 
-    def test_除く・条件付き・部分一致の表記は採らない(self):
+    def test_除く_条件付き_部分一致の表記は採らない(self):
         names = ["うり科野菜(すいか､きゅうり､ﾒﾛﾝを除く)", "野菜類(ﾒﾛﾝを除く)", "ﾒﾛﾝ(施設栽培)", "漬物用ﾒﾛﾝ"]
         products, crops, warnings = self.build(names)
         self.assertEqual(crops["メロン"]["一致した作物名と行数"], {})
