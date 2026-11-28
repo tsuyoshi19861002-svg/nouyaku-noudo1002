@@ -43,5 +43,20 @@
     return water * 1000 / drug;
   }
 
-  return { to10a: to10a, dilution: dilution, reverse: reverse };
+  /**
+   * 薬量（mL・g）の表示用の文字列。
+   * 100以上は小数1桁（3桁区切り）、10以上は小数1桁、1以上は小数2桁。
+   * 1未満は有効数字3桁で表示し（例 0.0253）、0.001未満は「0.001未満」と表示する（0.00 と誤解されないように）。
+   */
+  function fmtAmount(v) {
+    if (!isFinite(v)) return "-";
+    if (v >= 100) return (Math.round(v * 10) / 10).toLocaleString("ja-JP");
+    if (v >= 10) return (Math.round(v * 10) / 10).toFixed(1);
+    if (v >= 1) return (Math.round(v * 100) / 100).toFixed(2);
+    if (v <= 0) return "0";
+    if (v < 0.001) return "0.001未満";
+    return String(Number(v.toPrecision(3)));
+  }
+
+  return { to10a: to10a, dilution: dilution, reverse: reverse, fmtAmount: fmtAmount };
 });

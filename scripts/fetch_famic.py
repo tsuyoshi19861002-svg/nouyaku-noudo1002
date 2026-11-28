@@ -257,6 +257,30 @@ def dump(path, obj, pretty=False):
         f.write("\n")
 
 
+def swap_in(new_dir, old_dir, meta_tmp):
+    """公開中の data/famic と data/meta.json を新しいものに入れ替える。
+
+    途中で失敗したら、古いデータを元の場所に戻してからエラーにする
+    （新しいフォルダは new_dir に戻し、呼び出し元の後片付けで消える）。
+    """
+    if os.path.exists(old_dir):
+        shutil.rmtree(old_dir)
+    moved_old = installed = False
+    try:
+        if os.path.exists(FAMIC_DIR):
+            os.rename(FAMIC_DIR, old_dir)
+            moved_old = True
+        os.rename(new_dir, FAMIC_DIR)
+        installed = True
+        os.replace(meta_tmp, os.path.join(DATA_DIR, "meta.json"))
+    except Exception:
+        if installed:
+            os.rename(FAMIC_DIR, new_dir)
+        if moved_old and not os.path.exists(FAMIC_DIR):
+            os.rename(old_dir, FAMIC_DIR)
+        raise
+
+
 def write_all(products, meta):
     """新しいデータを別フォルダにすべて作り終えてから、古いものと入れ替える。
 
@@ -307,12 +331,7 @@ def write_all(products, meta):
 
         # ここまで全部できたら入れ替える（meta.json は最後。データより先に日付だけ新しくならないように）
         os.chmod(new_dir, 0o755)
-        if os.path.exists(old_dir):
-            shutil.rmtree(old_dir)
-        if os.path.exists(FAMIC_DIR):
-            os.rename(FAMIC_DIR, old_dir)
-        os.rename(new_dir, FAMIC_DIR)
-        os.replace(meta_tmp, os.path.join(DATA_DIR, "meta.json"))
+        swap_in(new_dir, old_dir, meta_tmp)
         shutil.rmtree(old_dir, ignore_errors=True)
     finally:
         if os.path.exists(new_dir):
