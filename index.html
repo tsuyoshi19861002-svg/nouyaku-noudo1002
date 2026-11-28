@@ -99,6 +99,7 @@
   .linkok { border: 2px solid var(--accent); font-size: 14px; }
   .linkng { border: 2px solid var(--err); font-size: 14px; }
   .inwarn:empty { display: none; }
+  .seg.need { outline: 3px solid var(--err); outline-offset: 2px; }
   .inwarn { margin-top: 6px; font-size: 14px; font-weight: 700; color: var(--err); }
   .inwarn.caution { font-weight: 400; }
   .linkcaution { border: 2px solid #e0b860; font-size: 14px; }
@@ -169,6 +170,7 @@
         <button type="button" data-u="mL" class="on">液剤（mL）</button>
         <button type="button" data-u="g">粉・粒（g）</button>
       </div>
+      <div id="unitWarn" class="inwarn" aria-live="polite"></div>
 
       <label for="tank">タンク容量（任意）</label>
       <div class="row">
@@ -318,7 +320,18 @@
       };
     });
   }
-  bindSeg("formSeg", (u) => { unitF = u; calcFwd(); });
+  bindSeg("formSeg", (u) => { unitF = u; $("formSeg").classList.remove("need"); $("unitWarn").textContent = ""; calcFwd(); });
+  /*
+   * 登録剤から倍率を引き継いだときに呼ばれる（js/registry.js）。
+   * 液剤か粉・粒かはデータから確実に決められないため、単位を未選択に戻し、選ぶまで薬量を出さない。
+   */
+  window.NoyakuRequireUnit = function () {
+    unitF = null;
+    $("formSeg").querySelectorAll("button").forEach((x) => x.classList.remove("on"));
+    $("formSeg").classList.add("need");
+    $("unitWarn").textContent = "⚠ ラベルで液体か固体かを確認して、「液剤（mL）」か「粉・粒（g）」を選んでください。選ぶまで薬量は表示しません。";
+    calcFwd();
+  };
   bindSeg("rFormSeg", (u) => { unitR = u; $("rUnit").textContent = u; calcRev(); });
 
   // 薬量を計算
@@ -333,6 +346,10 @@
     }
     if (area <= 0 || rate <= 0 || dil < 1) {
       out.innerHTML = '<p class="error">0より大きい値を入れてください（希釈倍数は1以上）。</p>';
+      return;
+    }
+    if (!unitF) {
+      out.innerHTML = '<p class="error">薬剤の形態（液剤 mL ／ 粉・粒 g）を選んでください。ラベルで確認してから選ぶまで、薬量は表示しません。</p>';
       return;
     }
 
