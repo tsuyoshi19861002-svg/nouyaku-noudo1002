@@ -21,6 +21,7 @@ import io
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import unicodedata
@@ -211,25 +212,70 @@ def build(cfg, basic, applies):
 
 
 # ---- 書き出し ------------------------------------------------------------
-def write_atomic(files):
-    """全ファイルを一時ファイルに書いてから、最後にまとめて置き換える。"""
+# 画面が軽く動くよう、必要なときに必要な分だけ読み込める形に分けて書き出す。
+#   data/meta.json                         … 取得日・品目の一覧（約1KB。登録剤の画面を開いたときに読む）
+#   data/famic/<品目ID>/list.json          … 品目の剤一覧（品目を選んだときに読む）
+#   data/famic/<品目ID>/p/<登録番号>.json  … 1剤分の適用表（剤を選んだときに読む）
+FAMIC_DIR = os.path.join(DATA_DIR, "famic")
+
+
+def crop_id(name):
+    """品目名から、URLに使える短いIDを作る（同じ名前なら毎回同じID）。"""
+    return hashlib.sha1(name.encode("utf-8")).hexdigest()[:8]
+
+
+def dump(path, obj, pretty=False):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        if pretty:
+            json.dump(obj, f, ensure_ascii=False, indent=1)
+        else:  # 通信量を減らすため、空白を入れずに書く
+            json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
+        f.write("\n")
+
+
+def write_all(crops, meta):
+    """新しいデータを別フォルダにすべて作り終えてから、古いものと入れ替える。
+
+    途中で失敗したら新しいフォルダを消すだけで、公開中の data/ には触れない。
+    """
     os.makedirs(DATA_DIR, exist_ok=True)
-    tmp_paths = []
+    new_dir = tempfile.mkdtemp(dir=DATA_DIR, prefix=".famic_new_")
+    old_dir = os.path.join(DATA_DIR, ".famic_old")
+    meta_tmp = os.path.join(DATA_DIR, ".meta_new.json")
     try:
-        for name, obj in files:
-            fd, tmp = tempfile.mkstemp(dir=DATA_DIR, prefix=".tmp_", suffix=".json")
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(obj, f, ensure_ascii=False, indent=1)
-                f.write("\n")
-            tmp_paths.append((tmp, os.path.join(DATA_DIR, name)))
-        # meta.json は最後に置き換える（データ本体より先に新しい日付にならないように）
-        for tmp, dst in tmp_paths:
-            os.chmod(tmp, 0o644)
-            os.replace(tmp, dst)
+        for name, c in crops.items():
+            cid = crop_id(name)
+            listing = [{
+                "登録番号": p["登録番号"],
+                "農薬の名称": p["農薬の名称"],
+                "農薬の種類": p["農薬の種類"],
+                "用途": p["用途"],
+                "有効成分": [i["有効成分"] for i in p["有効成分"]],
+            } for p in c["剤"]]
+            dump(os.path.join(new_dir, cid, "list.json"), {"品目": name, "剤": listing})
+            for p in c["剤"]:
+                dump(os.path.join(new_dir, cid, "p", f"{p['登録番号']}.json"), dict(p, 品目=name))
+        dump(meta_tmp, meta, pretty=True)
+
+        # ここまで全部できたら入れ替える（meta.json は最後。データより先に日付だけ新しくならないように）
+        os.chmod(new_dir, 0o755)
+        if os.path.exists(old_dir):
+            shutil.rmtree(old_dir)
+        if os.path.exists(FAMIC_DIR):
+            os.rename(FAMIC_DIR, old_dir)
+        os.rename(new_dir, FAMIC_DIR)
+        os.replace(meta_tmp, os.path.join(DATA_DIR, "meta.json"))
+        shutil.rmtree(old_dir, ignore_errors=True)
+        # 以前の形式（1ファイルにまとめた版）が残っていれば消す
+        legacy = os.path.join(DATA_DIR, "pesticides.json")
+        if os.path.exists(legacy):
+            os.remove(legacy)
     finally:
-        for tmp, _ in tmp_paths:
-            if os.path.exists(tmp):
-                os.remove(tmp)
+        if os.path.exists(new_dir):
+            shutil.rmtree(new_dir, ignore_errors=True)
+        if os.path.exists(meta_tmp):
+            os.remove(meta_tmp)
 
 
 def main():
@@ -272,20 +318,26 @@ def main():
         "FAMIC登録反映日": page_date,
         "FAMICページ表記": page_label,
         "出典": PAGE_URL,
-        "ファイル": files_meta,
         "照合方法": "作物名の完全一致（全角・半角の違いのみ同一視）",
-        "品目": {k: {"剤数": len(v["剤"]), "一致した作物名と行数": v["一致した作物名と行数"]} for k, v in crops.items()},
+        "品目": [{
+            "品目": k,
+            "ID": crop_id(k),
+            "剤数": len(v["剤"]),
+            "設定した作物名": v["設定した作物名"],
+            "一致した作物名と行数": v["一致した作物名と行数"],
+        } for k, v in crops.items()],
         "警告": warnings,
+        "ファイル": files_meta,
     }
-    write_atomic([("pesticides.json", {"FAMIC登録反映日": page_date, "品目": crops}), ("meta.json", meta)])
+    write_all(crops, meta)
     for k, v in crops.items():
         print(f"品目「{k}」: {len(v['剤'])} 剤 / 一致した表記 {v['一致した作物名と行数']}")
-    print("data/pesticides.json と data/meta.json を更新しました。")
+    print("data/meta.json と data/famic/ を更新しました。")
 
 
 if __name__ == "__main__":
     try:
         main()
     except (FetchError, OSError, UnicodeDecodeError) as e:
-        print(f"エラー: {e}\n既存の data/ は変更していません。", file=sys.stderr)
+        print(f"エラー: {e}\n公開中の data/ は変更していません。", file=sys.stderr)
         sys.exit(1)
