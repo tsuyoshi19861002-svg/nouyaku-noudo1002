@@ -377,6 +377,8 @@
       (L.cropCondition(linked.row["作物名"]) ? '<div class="alert"><b>' + esc(L.cropCondition(linked.row["作物名"])) + "</b></div>" : "") +
       "登録の希釈倍数：<b>" + esc(linked.row["希釈倍数使用量"]) + "</b>　使用液量：" + esc(linked.row["散布液量"] || "-") + "<br>" +
       "使用時期：" + esc(linked.row["使用時期"] || "-") + "　本剤の使用回数：" + esc(linked.row["本剤の使用回数"] || "-") + "<br>" +
+      "使用方法：" + esc(linked.row["使用方法"] || "-") + "<br>" +
+      "成分ごとの総使用回数：" + totalsHTML(L.mapTotals(linked.product["有効成分"], linked.row["総使用回数"])) + "<br>" +
       "剤型（FAMICの分類）：" + esc(linked.product["剤型名"] || "-") + '<span class="racnote">「水和剤」には液体（フロアブル）と固体（顆粒など）があります。単位はラベルで確認してください。</span>' +
       (st === "out" ? '<div class="alert"><b>入力した倍率（' + esc(isFinite(v) ? v : "-") + "倍）は登録の範囲（" + rangeText + "）の外です。</b></div>" :
        st === "unknown" ? '<div class="alert">倍率を入れてください（登録の範囲：' + rangeText + "）。</div>" : "") +
