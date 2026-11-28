@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+"""FAMIC「農薬登録情報ダウンロード（csvファイル）」を取得して、品目別のJSONを作るスクリプト。
+
+使い方:
+    python3 scripts/fetch_famic.py              # FAMICから取得して data/ に書き出す
+    python3 scripts/fetch_famic.py --local DIR  # DIRにある index2.htm と ZIP 3つを使う（試験用）
+
+安全のための方針:
+  - 作物名の絞り込みは「完全一致」のみ。ただし全角・半角の違いだけは同じとみなす
+    （Unicode NFKC 正規化。例: 「メロン」と「ﾒﾛﾝ」は一致、「ﾒﾛﾝ(施設栽培)」は不一致）。
+  - 途中で1つでもおかしな点があれば、data/ を一切上書きせずにエラー終了する。
+  - 画面に出す値は、登録の表記をそのまま残す（正規化は比較のときだけ使う）。
+
+外部ライブラリは使わない（Python標準ライブラリのみ）。
+"""
+
+import argparse
+import csv
+import hashlib
+import io
+import json
+import os
+import re
+import sys
+import tempfile
+import unicodedata
+import urllib.request
+import zipfile
+from datetime import datetime, timedelta, timezone
+
+# ---- 設定 ----------------------------------------------------------------
+PAGE_URL = "https://www.acis.famic.go.jp/ddata/index2.htm"
+BASE_URL = "https://www.acis.famic.go.jp/ddata/"
+JST = timezone(timedelta(hours=9))
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CONFIG_PATH = os.path.join(ROOT, "config", "crops.json")
+DATA_DIR = os.path.join(ROOT, "data")
+
+# CSVの見出し行。FAMICが列を変えたら、気づかずに誤った列を読まないよう、ここで止める。
+BASIC_HEADER = [
+    "登録番号", "農薬の種類", "農薬の名称", "登録を有する者の名称", "有効成分",
+    "総使用回数における有効成分", "濃度", "混合数", "用途", "剤型名", "登録年月日",
+]
+APPLY_HEADER = [
+    "登録番号", "用途", "農薬の種類", "農薬の名称", "登録を有する者の略称", "作物名",
+    "適用場所", "適用病害虫雑草名", "使用目的", "希釈倍数使用量", "散布液量", "使用時期",
+    "本剤の使用回数", "使用方法", "くん蒸時間", "くん蒸温度", "適用土壌", "適用地帯名",
+    "適用農薬名", "混合数",
+    "有効成分①を含む農薬の総使用回数", "有効成分②を含む農薬の総使用回数",
+    "有効成分③を含む農薬の総使用回数", "有効成分④を含む農薬の総使用回数",
+    "有効成分⑤を含む農薬の総使用回数",
+]
+TOTAL_COLS = APPLY_HEADER[20:25]
+
+# 行数がこれより少なければ、取得の失敗（途中で切れた等）とみなす。
+# 2026年11月時点: 基本部 約6,300行、適用部一 約57,000行、適用部二 約42,000行。
+MIN_ROWS = {0: 3000, 1: 20000, 2: 15000}
+
+# 出力に残す適用部の列（くん蒸・地帯などは空でも残す。表示するかは画面側で決める）
+APPLY_KEEP = APPLY_HEADER[5:19]
+
+
+class FetchError(Exception):
+    """取得・解析の失敗。これが出たら data/ は上書きしない。"""
+
+
+def norm(s):
+    """比較用の正規化。全角・半角の違いだけを吸収する（NFKC）。前後の空白も除く。"""
+    return unicodedata.normalize("NFKC", s).strip()
+
+
+# ---- 取得 ----------------------------------------------------------------
+def download(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "pesticide-dilution-page/1.0"})
+    with urllib.request.urlopen(req, timeout=120) as res:
+        if res.status != 200:
+            raise FetchError(f"{url} の取得に失敗（HTTP {res.status}）")
+        return res.read()
+
+
+def parse_page(html):
+    """ダウンロードページから「登録反映日」とZIPのファイル名を読む。"""
+    # HTMLコメント <!-- ... --> の中に古い日付が残っているので、先に取り除く
+    visible = re.sub(r"<!--.*?-->", "", html, flags=re.S)
+
+    dates = re.findall(r"(\d{4})年(\d{1,2})月(\d{1,2})日[^<]*?反映分", visible)
+    if not dates:
+        raise FetchError("ページに「○年○月○日…反映分」の表記が見つからない")
+    y, m, d = (int(x) for x in dates[0])
+    page_date = f"{y:04d}-{m:02d}-{d:02d}"
+    page_label = re.search(r"\d{4}年[^<]*?反映分", visible).group(0).strip()
+
+    zips = sorted(set(re.findall(r'href="(datacsv/R(\d{2})(\d{2})(\d{2})([012])\.zip)"', visible)))
+    if len(zips) != 3 or sorted(z[4] for z in zips) != ["0", "1", "2"]:
+        raise FetchError(f"ZIPのリンクが想定（基本部・適用部一・適用部二の3つ）と違う: {zips}")
+
+    # ファイル名の日付（令和）。3つとも同じ日付で、ページの日付と一致すること。
+    file_dates = {(int(z[1]) + 2018, int(z[2]), int(z[3])) for z in zips}
+    if len(file_dates) != 1:
+        raise FetchError(f"3つのZIPの日付がそろっていない: {zips}")
+    fy, fm, fd = file_dates.pop()
+    file_date = f"{fy:04d}-{fm:02d}-{fd:02d}"
+    if file_date != page_date:
+        raise FetchError(f"ページの登録反映日 {page_date} とZIP名の日付 {file_date} が一致しない")
+
+    links = {int(z[4]): z[0] for z in zips}  # 0:基本部 1:適用部一 2:適用部二
+    return page_date, page_label, links
+
+
+def read_csv_from_zip(blob, part, expected_header):
+    """ZIPの中のCSVを1つ読み、見出し・列数・行数を確かめて行のリストを返す。"""
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(blob))
+    except zipfile.BadZipFile as e:
+        raise FetchError(f"ZIP{part} が壊れている: {e}")
+    names = [n for n in zf.namelist() if n.lower().endswith(".csv")]
+    if len(names) != 1:
+        raise FetchError(f"ZIP{part} の中のCSVが1つではない: {zf.namelist()}")
+    raw = zf.read(names[0])
+    try:
+        text = raw.decode("cp932")  # 文字化けを見逃さないよう、読めない文字があれば失敗にする
+    except UnicodeDecodeError as e:
+        raise FetchError(f"ZIP{part} の文字コードがShift_JIS(cp932)として読めない: {e}")
+
+    rows = list(csv.reader(io.StringIO(text, newline="")))
+    if not rows or rows[0] != expected_header:
+        raise FetchError(f"ZIP{part} の見出し行が想定と違う（FAMICが列を変えた可能性）: {rows[:1]}")
+    body = rows[1:]
+    bad = [i + 2 for i, r in enumerate(body) if len(r) != len(expected_header)]
+    if bad:
+        raise FetchError(f"ZIP{part} に列数のおかしい行がある（行番号の例: {bad[:5]}）")
+    if len(body) < MIN_ROWS[part]:
+        raise FetchError(f"ZIP{part} の行数 {len(body)} が少なすぎる（最低 {MIN_ROWS[part]}）")
+    return names[0], body
+
+
+# ---- 品目別に組み立てる --------------------------------------------------
+def load_config():
+    try:
+        with open(CONFIG_PATH, encoding="utf-8") as f:
+            cfg = json.load(f)
+    except (OSError, json.JSONDecodeError) as e:
+        raise FetchError(f"config/crops.json が読めない: {e}")
+    if not isinstance(cfg, dict) or not cfg:
+        raise FetchError("config/crops.json は {\"品目名\": [\"作物名\", ...]} の形にしてください")
+    for k, v in cfg.items():
+        if not isinstance(v, list) or not v or not all(isinstance(x, str) and x.strip() for x in v):
+            raise FetchError(f"config/crops.json の「{k}」は、空でない文字列のリストにしてください")
+    return cfg
+
+
+def build(cfg, basic, applies):
+    # 基本部: 登録番号ごとにまとめる（混合剤は有効成分ごとに1行あるので、行の順番を保つ）
+    products = {}
+    for r in basic:
+        rec = dict(zip(BASIC_HEADER, r))
+        no = rec["登録番号"]
+        p = products.setdefault(no, {
+            "登録番号": no,
+            "農薬の種類": rec["農薬の種類"],
+            "農薬の名称": rec["農薬の名称"],
+            "登録を有する者の名称": rec["登録を有する者の名称"],
+            "用途": rec["用途"],
+            "剤型名": rec["剤型名"],
+            "登録年月日": rec["登録年月日"],
+            "混合数": rec["混合数"],
+            "有効成分": [],
+        })
+        p["有効成分"].append({
+            "有効成分": rec["有効成分"],
+            "総使用回数における有効成分": rec["総使用回数における有効成分"],
+            "濃度": rec["濃度"],
+        })
+
+    crops_out = {}
+    warnings = []
+    for crop, names in cfg.items():
+        targets = {norm(n): n for n in names}
+        hit_count = {n: 0 for n in names}  # config の表記ごとの一致行数
+        matched_raw = {}                    # 実際に一致した登録上の表記と行数
+        per_product = {}
+        for r in applies:
+            a = dict(zip(APPLY_HEADER, r))
+            key = norm(a["作物名"])
+            if key not in targets:  # 完全一致（全角半角のみ同一視）以外は採らない
+                continue
+            hit_count[targets[key]] += 1
+            matched_raw[a["作物名"]] = matched_raw.get(a["作物名"], 0) + 1
+            no = a["登録番号"]
+            if no not in products:
+                raise FetchError(f"適用部の登録番号 {no} が基本部にない")
+            row = {k: a[k] for k in APPLY_KEEP}
+            # 総使用回数は ①〜⑤ の列をそのまま残す（成分との対応は画面側で基本部の順に並べる）
+            row["総使用回数"] = [a[k] for k in TOTAL_COLS]
+            per_product.setdefault(no, []).append(row)
+
+        for n, c in hit_count.items():
+            if c == 0:
+                warnings.append(f"品目「{crop}」の作物名「{n}」に一致する登録がありません（表記を確認してください）")
+
+        crops_out[crop] = {
+            "設定した作物名": names,
+            "一致した作物名と行数": matched_raw,
+            "剤": [
+                dict(products[no], 適用=rows)
+                for no, rows in sorted(per_product.items(), key=lambda kv: int(kv[0]))
+            ],
+        }
+    return crops_out, warnings
+
+
+# ---- 書き出し ------------------------------------------------------------
+def write_atomic(files):
+    """全ファイルを一時ファイルに書いてから、最後にまとめて置き換える。"""
+    os.makedirs(DATA_DIR, exist_ok=True)
+    tmp_paths = []
+    try:
+        for name, obj in files:
+            fd, tmp = tempfile.mkstemp(dir=DATA_DIR, prefix=".tmp_", suffix=".json")
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(obj, f, ensure_ascii=False, indent=1)
+                f.write("\n")
+            tmp_paths.append((tmp, os.path.join(DATA_DIR, name)))
+        # meta.json は最後に置き換える（データ本体より先に新しい日付にならないように）
+        for tmp, dst in tmp_paths:
+            os.chmod(tmp, 0o644)
+            os.replace(tmp, dst)
+    finally:
+        for tmp, _ in tmp_paths:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--local", help="FAMICに接続せず、このフォルダの index2.htm と ZIP を使う（試験用）")
+    args = ap.parse_args()
+
+    cfg = load_config()
+
+    if args.local:
+        with open(os.path.join(args.local, "index2.htm"), encoding="utf-8") as f:
+            html = f.read()
+        get = lambda rel: open(os.path.join(args.local, os.path.basename(rel)), "rb").read()
+    else:
+        html = download(PAGE_URL).decode("utf-8")
+        get = lambda rel: download(BASE_URL + rel)
+
+    page_date, page_label, links = parse_page(html)
+    print(f"登録反映日: {page_date}（ページ表記「{page_label}」）")
+
+    files_meta, parts = [], {}
+    for part, header in ((0, BASIC_HEADER), (1, APPLY_HEADER), (2, APPLY_HEADER)):
+        blob = get(links[part])
+        csv_name, rows = read_csv_from_zip(blob, part, header)
+        parts[part] = rows
+        files_meta.append({
+            "ZIP": BASE_URL + links[part],
+            "CSV": csv_name,
+            "SHA256": hashlib.sha256(blob).hexdigest(),
+            "行数": len(rows),
+        })
+        print(f"  ZIP{part} {links[part]}: {len(rows)} 行")
+
+    crops, warnings = build(cfg, parts[0], parts[1] + parts[2])
+    for w in warnings:
+        print("警告:", w)
+
+    meta = {
+        "取得日時": datetime.now(JST).isoformat(timespec="seconds"),
+        "FAMIC登録反映日": page_date,
+        "FAMICページ表記": page_label,
+        "出典": PAGE_URL,
+        "ファイル": files_meta,
+        "照合方法": "作物名の完全一致（全角・半角の違いのみ同一視）",
+        "品目": {k: {"剤数": len(v["剤"]), "一致した作物名と行数": v["一致した作物名と行数"]} for k, v in crops.items()},
+        "警告": warnings,
+    }
+    write_atomic([("pesticides.json", {"FAMIC登録反映日": page_date, "品目": crops}), ("meta.json", meta)])
+    for k, v in crops.items():
+        print(f"品目「{k}」: {len(v['剤'])} 剤 / 一致した表記 {v['一致した作物名と行数']}")
+    print("data/pesticides.json と data/meta.json を更新しました。")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (FetchError, OSError, UnicodeDecodeError) as e:
+        print(f"エラー: {e}\n既存の data/ は変更していません。", file=sys.stderr)
+        sys.exit(1)
