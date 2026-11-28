@@ -300,7 +300,8 @@
   document.querySelectorAll(".chips").forEach((box) => {
     const target = $(box.dataset.target);
     box.querySelectorAll("button").forEach((b) => {
-      b.onclick = () => { target.value = b.dataset.v; calcFwd(); };
+      // 手入力と同じ「input」の合図を出す。計算だけでなく、登録内容との照合（範囲外の警告）も更新されるように
+      b.onclick = () => { target.value = b.dataset.v; target.dispatchEvent(new Event("input", { bubbles: true })); };
     });
   });
 

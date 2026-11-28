@@ -406,8 +406,6 @@
   });
   $("dil").addEventListener("input", () => { if (linked) renderLink(); });
   $("rate").addEventListener("input", () => { if (linked) renderLink(); });
-  // 散布液量のクイック入力ボタン（値を入れるだけで input イベントが出ないため）も照合し直す
-  document.querySelectorAll('.chips[data-target="rate"] button').forEach((b) => b.addEventListener("click", () => { if (linked) renderLink(); }));
 
   init();
 })();
