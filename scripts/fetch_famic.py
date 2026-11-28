@@ -183,8 +183,14 @@ def build(cfg, basic, applies):
         names_list = products[no].setdefault("登録作物名", [])
         if r[5] not in names_list:
             names_list.append(r[5])
+        # 全作物の適用表（フリーワードで選んだ作物にも対応するため、剤ごとに全行を持つ）
+        a = dict(zip(APPLY_HEADER, r))
+        row = {k: a[k] for k in APPLY_KEEP}
+        row["総使用回数"] = [a[k] for k in TOTAL_COLS]
+        products[no].setdefault("全適用", []).append(row)
     for p in products.values():
         p.setdefault("登録作物名", [])
+        p.setdefault("全適用", [])
         p["適用"] = {}  # 品目ID → その品目に一致した適用表の行
 
     crops_out = {}
@@ -224,12 +230,15 @@ def build(cfg, basic, applies):
 
 # ---- 書き出し ------------------------------------------------------------
 # 画面が軽く動くよう、必要なときに必要な分だけ読み込める形に分けて書き出す。
-#   data/meta.json                … 取得日・品目の一覧（約1KB。登録剤の画面を開いたときに読む）
-#   data/famic/search.json        … 全登録剤の検索用一覧（検索欄を使うときに読む）
-#   data/famic/p/<登録番号>.json  … 1剤分の詳細と、登録のある作物名の一覧（剤を選んだときに読む）
-#   data/famic/a/<品目ID>/<登録番号>.json … その品目の適用表（剤を選んだとき、選んでいる品目の分だけ読む）
-#   ※品目を増やしても、1回に読む量が増えないように品目ごとに分けている
+#   data/meta.json                   … 取得日・プルダウンの品目一覧（約1KB。登録剤の画面を開いたときに読む）
+#   data/famic/search.json           … 全登録剤の検索用一覧（検索欄を使うときに読む）
+#   data/famic/p/<登録番号>.json     … 1剤分の詳細と、登録のある作物名の一覧（剤を選んだときに読む）
+#   data/famic/r/<登録番号>.json     … 1剤分の全作物の適用表（選んだ品目に登録がある剤を選んだときに読む）
+#   data/famic/crops.json            … 全作物名の一覧（フリーワードで作物を探すときに読む）
+#   data/famic/c/<作物名ID>.json     … その作物名に登録のある剤の登録番号（フリーワードで作物を選んだときに読む）
+#   ※適用表の絞り込み（作物名の完全一致）は画面側で行う。品目を増やしても1回に読む量は増えない。
 FAMIC_DIR = os.path.join(DATA_DIR, "famic")
+ROW_COLS = APPLY_KEEP + ["総使用回数"]
 SEARCH_COLS = ["登録番号", "農薬の名称", "農薬の種類", "用途", "有効成分", "登録のある品目ID"]
 
 
@@ -268,12 +277,32 @@ def write_all(products, meta):
                 sorted(p["適用"].keys()),
             ] for p in ordered],
         })
+        by_crop = {}  # 作物名（登録の表記）→ 登録番号の一覧
         for p in ordered:
-            base = {k: v for k, v in p.items() if k != "適用"}
+            base = {k: v for k, v in p.items() if k not in ("適用", "全適用")}
             base["登録のある品目ID"] = sorted(p["適用"].keys())
             dump(os.path.join(new_dir, "p", f"{p['登録番号']}.json"), base)
-            for cid, rows in p["適用"].items():
-                dump(os.path.join(new_dir, "a", cid, f"{p['登録番号']}.json"), rows)
+            # 列名を1回だけ書き、各行は配列にする（リポジトリと通信量を小さくするため）
+            dump(os.path.join(new_dir, "r", f"{p['登録番号']}.json"), {
+                "列": ROW_COLS,
+                "行": [[row[k] for k in ROW_COLS] for row in p["全適用"]],
+            })
+            for name in p["登録作物名"]:
+                by_crop.setdefault(name, []).append(p["登録番号"])
+
+        # 作物名ごとのファイル名（ID）。IDが重なったら、別の作物の情報を出してしまうので止める
+        ids = {}
+        for name in by_crop:
+            cid = crop_id(name)
+            if cid in ids and ids[cid] != name:
+                raise FetchError(f"作物名のIDが重なった: {ids[cid]} / {name}")
+            ids[cid] = name
+        dump(os.path.join(new_dir, "crops.json"), {
+            "列": ["作物名", "ID", "剤数"],
+            "作物名": [[n, crop_id(n), len(v)] for n, v in sorted(by_crop.items(), key=lambda kv: -len(kv[1]))],
+        })
+        for name, nos in by_crop.items():
+            dump(os.path.join(new_dir, "c", f"{crop_id(name)}.json"), nos)
         dump(meta_tmp, meta, pretty=True)
 
         # ここまで全部できたら入れ替える（meta.json は最後。データより先に日付だけ新しくならないように）

@@ -112,5 +112,37 @@
     return { status: "ok", label: label, detail: "表記：" + e["表記"] };
   }
 
-  return { normExact, normSearch, parseDilution, checkDilution, daysOld, isStale, STALE_DAYS, cropMatches, searchProducts, mapTotals, racFor };
+  /**
+   * フリーワードで作物名の候補を探す（候補を出すための部分一致。選んだ後の照合は完全一致）。
+   * 「野菜類(…ﾒﾛﾝ…を除く)」のように、検索語が「を除く」の括弧の中にしか出てこない表記は、
+   * その作物を対象から外している登録の可能性が高いので、blocked:true（選べない）にする。
+   * list は crops.json の「作物名」配列（[作物名, ID, 剤数]）。
+   */
+  function findCropNames(list, query, limit) {
+    const q = normSearch(query);
+    if (!q) return { hits: [], total: 0 };
+    const scored = [];
+    for (const c of list) {
+      const n = normSearch(c[0]);
+      const pos = n.indexOf(q);
+      if (pos < 0) continue;
+      const before = n.slice(0, pos);
+      const inParen = (before.split("(").length - 1) > (before.split(")").length - 1);
+      const blocked = inParen && n.indexOf(normSearch("を除く")) >= 0; // 検索用の正規化でひらがなはカタカナになるので同じ変換をかける
+      const score = n === q ? 0 : pos === 0 ? 1 : inParen ? 3 : 2;
+      scored.push([blocked ? 9 : score, { name: c[0], id: c[1], count: c[2], blocked: blocked }]);
+    }
+    scored.sort((a, b) => a[0] - b[0] || b[1].count - a[1].count);
+    return { hits: scored.slice(0, limit || 30).map((x) => x[1]), total: scored.length };
+  }
+
+  /** 剤の適用表（r/<登録番号>.json：列名＋配列の行）から、作物名が完全一致する行だけを取り出す */
+  function rowsForCrop(table, targets) {
+    const cols = table["列"];
+    return table["行"]
+      .map((r) => { const o = {}; cols.forEach((k, i) => { o[k] = r[i]; }); return o; })
+      .filter((o) => cropMatches(o["作物名"], targets));
+  }
+
+  return { normExact, normSearch, parseDilution, checkDilution, daysOld, isStale, STALE_DAYS, cropMatches, searchProducts, mapTotals, racFor, findCropNames, rowsForCrop };
 });
