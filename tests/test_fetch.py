@@ -131,6 +131,47 @@ class TestCropMatch(unittest.TestCase):
             ff.build({"メロン": ["ﾒﾛﾝ"]}, basic, [apply_row("2", "ﾒﾛﾝ")])
 
 
+class TestSwap(unittest.TestCase):
+    """データの入れ替えに失敗したとき、古いデータが元に戻ること"""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.mkdtemp()
+        self.saved = (ff.DATA_DIR, ff.FAMIC_DIR)
+        ff.DATA_DIR = self.tmp
+        ff.FAMIC_DIR = os.path.join(self.tmp, "famic")
+        os.makedirs(ff.FAMIC_DIR)
+        open(os.path.join(ff.FAMIC_DIR, "x.json"), "w").write("old")
+        open(os.path.join(self.tmp, "meta.json"), "w").write("old-meta")
+        self.new = os.path.join(self.tmp, "new")
+        os.makedirs(self.new)
+        open(os.path.join(self.new, "x.json"), "w").write("new")
+        self.meta_tmp = os.path.join(self.tmp, ".meta_new.json")
+        open(self.meta_tmp, "w").write("new-meta")
+
+    def tearDown(self):
+        import shutil
+        ff.DATA_DIR, ff.FAMIC_DIR = self.saved
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def read(self, *p):
+        return open(os.path.join(self.tmp, *p)).read()
+
+    def test_成功すれば新しいデータになる(self):
+        ff.swap_in(self.new, os.path.join(self.tmp, ".old"), self.meta_tmp)
+        self.assertEqual(self.read("famic", "x.json"), "new")
+        self.assertEqual(self.read("meta.json"), "new-meta")
+
+    def test_metaの置き換えに失敗したら古いデータに戻す(self):
+        from unittest import mock
+        with mock.patch.object(ff.os, "replace", side_effect=OSError("書き込み失敗")):
+            with self.assertRaises(OSError):
+                ff.swap_in(self.new, os.path.join(self.tmp, ".old"), self.meta_tmp)
+        self.assertEqual(self.read("famic", "x.json"), "old")
+        self.assertEqual(self.read("meta.json"), "old-meta")
+        self.assertEqual(self.read("new", "x.json"), "new")  # 新しいデータは後片付け用の場所に戻る
+
+
 @unittest.skipIf(fr is None, "openpyxl が無いため RAC のテストを飛ばす")
 class TestRac(unittest.TestCase):
     def test_コードの書き方の読み取り(self):

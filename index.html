@@ -252,7 +252,7 @@
     </ul>
   </div>
 
-  <footer>計算式：散布液量(L) ＝ 面積(10a換算) × 10a当たり液量 ／ 薬量 ＝ 散布液量 ÷ 希釈倍数</footer>
+  <footer>計算式：散布液量(L) ＝ 面積(10a換算) × 10a当たり液量(L) ／ 薬量(mL・g) ＝ 散布液量(L) × 1000 ÷ 希釈倍数</footer>
 </main>
 
 <!-- 計算式（js/calc.js）。単体テストと同じものを画面でも使う -->
@@ -264,12 +264,7 @@
   const num = (el) => { const v = parseFloat(el.value); return isFinite(v) ? v : NaN; };
 
   // 表示用の丸め：大きい数は桁を減らし、小さい数は小数を残す
-  function fmt(v) {
-    if (!isFinite(v)) return "-";
-    if (v >= 100) return (Math.round(v * 10) / 10).toLocaleString("ja-JP");
-    if (v >= 10) return (Math.round(v * 10) / 10).toFixed(1);
-    return (Math.round(v * 100) / 100).toFixed(2);
-  }
+  const fmt = C.fmtAmount; // 薬量の表示（少量でも 0.00 にならない。js/calc.js）
   function fmtL(v) {
     if (v >= 100) return Math.round(v).toLocaleString("ja-JP");
     return (Math.round(v * 10) / 10).toFixed(1);
@@ -371,13 +366,14 @@
         if (rest > 0.05) {
           html += '<br>残り ' + fmtL(rest) + ' L：薬剤 <b>' + fmt(r.tank.restDrug) + ' ' + unitF + '</b>';
         }
+        html += '<div class="formula">※表示は四捨五入しているため、1杯ごとと残りの薬量の合計は、上の「薬剤の量」と少しずれることがあります。</div>';
       }
       html += '</div>';
     }
 
     html += '<div class="formula">' +
-      fmtL(water) + ' L ＝ ' + (Math.round(area10a * 1000) / 1000) + ' × 10a × ' + rate + ' L ／ ' +
-      fmt(drug) + ' ' + unitF + ' ＝ ' + fmtL(water) + ' L ÷ ' + dil + ' 倍</div>';
+      '水 ' + fmtL(water) + ' L ＝ ' + (Math.round(area10a * 1000) / 1000) + ' × 10a × ' + rate + ' L ／ ' +
+      '薬剤 ' + fmt(drug) + ' ' + unitF + ' ＝ ' + fmtL(water) + ' L × 1000 ÷ ' + dil + ' 倍</div>';
 
     out.innerHTML = html;
   }
@@ -397,7 +393,7 @@
     const dil = C.reverse(water, drug);
     out.innerHTML =
       '<div class="big"><span class="k">希釈倍数</span><span class="v">' + Math.round(dil).toLocaleString("ja-JP") + '<small>倍</small></span></div>' +
-      '<div class="formula">' + fmtL(water) + ' L ÷ ' + fmt(drug) + ' ' + unitR + ' ＝ ' + Math.round(dil).toLocaleString("ja-JP") + ' 倍</div>';
+      '<div class="formula">' + fmtL(water) + ' L × 1000 ÷ ' + fmt(drug) + ' ' + unitR + ' ＝ ' + Math.round(dil).toLocaleString("ja-JP") + ' 倍</div>';
   }
 
   ["area", "rate", "dil", "tank"].forEach((id) => $(id).addEventListener("input", calcFwd));

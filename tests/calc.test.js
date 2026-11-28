@@ -75,3 +75,15 @@ test("薬量の計算と逆算が一致する", () => {
     near(C.reverse(r.water, r.drug), dil, dil + "倍");
   }
 });
+
+test("薬量の表示：少量でも 0.00 にならない", () => {
+  assert.equal(C.fmtAmount(150), "150");
+  assert.equal(C.fmtAmount(1234.56), "1,234.6");
+  assert.equal(C.fmtAmount(45), "45.0");
+  assert.equal(C.fmtAmount(5.625), "5.63");
+  assert.equal(C.fmtAmount(0.0253), "0.0253");   // 1m²・100L/10a・4000倍 程度
+  assert.equal(C.fmtAmount(0.125), "0.125");
+  assert.equal(C.fmtAmount(0.004), "0.004");
+  assert.equal(C.fmtAmount(0.0004), "0.001未満");
+  assert.equal(C.fmtAmount(NaN), "-");
+});
