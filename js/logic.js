@@ -162,5 +162,24 @@
     return "作物名に条件「" + cond + "」が付いた登録です。条件に合う場合だけ使えます。";
   }
 
-  return { cropCondition, normExact, normSearch, parseDilution, checkDilution, daysOld, isStale, STALE_DAYS, cropMatches, searchProducts, mapTotals, racFor, findCropNames, rowsForCrop };
+  /**
+   * 「登録なし」の剤について、「○○を除く」付きの作物群での登録を探す（照合はしない。注意を出すためだけ）。
+   * 例：品目メロン（作物名 ﾒﾛﾝ・野菜類 など）で、登録作物名に「野菜類(ﾄﾏﾄ､ﾐﾆﾄﾏﾄを除く)」がある
+   *     → 括弧の前「野菜類」が品目の作物名にあり、除外の中に「ﾒﾛﾝ」が無いので、注意の対象にする。
+   * 除外の中に品目の作物名（primary）が書かれていれば、その作物は除かれているので対象にしない。
+   * 使えるかどうかの判断はしない（画面ではラベルでの確認を求める）。
+   */
+  function exclusionGroupHints(registeredNames, cropNames, primary) {
+    const bases = cropNames.map(normExact);
+    const own = normExact(primary);
+    return registeredNames.filter((name) => {
+      const n = normExact(name);
+      const i = n.indexOf("(");
+      if (i < 0 || n.indexOf("を除く") < 0) return false;
+      if (bases.indexOf(n.slice(0, i)) < 0) return false;
+      return own === "" || n.slice(i).indexOf(own) < 0;
+    });
+  }
+
+  return { exclusionGroupHints, cropCondition, normExact, normSearch, parseDilution, checkDilution, daysOld, isStale, STALE_DAYS, cropMatches, searchProducts, mapTotals, racFor, findCropNames, rowsForCrop };
 });

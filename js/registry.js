@@ -266,6 +266,7 @@
       const others = p["登録作物名"] || [];
       html += '<div class="card"><div class="alert"><b>この剤は「' + esc(crop.label) + "」に登録がありません。</b><br>" +
         "照合した作物名：" + crop.names.map(esc).join("、") + "<br>登録の無い作物への使用は適用外使用になります。ただし作物群での登録は表示されない場合があるため、最終的にはラベルと農林水産省のシステムで確認してください。</div>" +
+        exclusionHTML(others) +
         '<p class="hint">参考：この剤が登録されている作物名（登録の表記のまま・' + others.length + "件）</p>" +
         '<p class="crops">' + (others.length ? others.map(esc).join("、") : "（なし）") + "</p></div>";
       $("regDetail").innerHTML = html;
@@ -306,7 +307,17 @@
     });
   }
 
-  function totalsHTML(t) {
+  /** 「○○を除く」付きの作物群での登録があれば、黄色の注意を出す（適用表は出さない・倍率も引き継がない） */
+  function exclusionHTML(registered) {
+    const hints = L.exclusionGroupHints(registered, crop.names, crop.names[0]);
+    if (!hints.length) return "";
+    return '<div class="caution"><b>ただし、この剤には次の作物群での登録があります。</b><ul>' +
+      hints.map((h) => "<li>" + esc(h) + "</li>").join("") + "</ul>" +
+      "括弧の中で「" + esc(crop.names[0]) + "」が除かれていなければ、使える可能性があります。" +
+      "このページでは判断しないため、<b>ラベルと農林水産省のシステムで確認してください</b>（適用表と計算への引き継ぎは表示しません）。</div>";
+  }
+
+    function totalsHTML(t) {
     if (!t.items.length) return "-";
     return t.items.map((x) => esc(x.name) + "：" + esc(x.value)).join("<br>") +
       (t.ok ? "" : '<br><span class="racnote">成分との対応を確認できません。ラベルで確認してください。</span>');

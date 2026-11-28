@@ -151,3 +151,15 @@ test("作物名の条件：施設栽培・露地栽培・その他の括弧に�
   assert.match(L.cropCondition("あぶらな科野菜(花蕾及び茎)"), /条件/);
   assert.equal(L.cropCondition("ﾒﾛﾝ"), null);
 });
+
+test("「を除く」付き作物群の注意：品目が除かれていない作物群だけを挙げる", () => {
+  const reg = [
+    "麦類", "野菜類(ﾄﾏﾄ､ﾐﾆﾄﾏﾄを除く)", "野菜類(きゅうり､なす､すいか､ﾒﾛﾝ､いちごを除く)",
+    "うり科野菜(すいか､きゅうり､ﾒﾛﾝを除く)", "果樹類(ﾌﾞﾙｰﾍﾞﾘｰを除く)", "野菜類",
+  ];
+  assert.deepEqual(L.exclusionGroupHints(reg, MELON, "ﾒﾛﾝ"), ["野菜類(ﾄﾏﾄ､ﾐﾆﾄﾏﾄを除く)"]);
+  // 全角で設定していても、除外の中の半角「ﾒﾛﾝ」を見つける
+  assert.deepEqual(L.exclusionGroupHints(reg, ["メロン", "野菜類"], "メロン"), ["野菜類(ﾄﾏﾄ､ﾐﾆﾄﾏﾄを除く)"]);
+  // 品目の作物名に無い作物群（果樹類など）は挙げない
+  assert.deepEqual(L.exclusionGroupHints(["果樹類(ﾌﾞﾙｰﾍﾞﾘｰを除く)"], MELON, "ﾒﾛﾝ"), []);
+});
