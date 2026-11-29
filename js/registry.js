@@ -72,43 +72,111 @@
       "</div>";
   }
 
+  // ---- お気に入り（このブラウザの中だけに保存。サーバーには送らない） ----
+  // 品目：最初は config/crops.json の品目すべて。外した品目はプルダウンに出ない。
+  // 農薬：剤の詳細の☆で登録し、「お気に入りの農薬」から開ける。
+  const FAV_CROPS_KEY = "noyaku.favCrops";
+  const FAV_PRODUCTS_KEY = "noyaku.favProducts";
+
+  function readJSON(key) {
+    try { return JSON.parse(storeGet(key) || "null"); } catch (e) { return null; }
+  }
+  /** お気に入り品目の一覧。[{kind:"preset", name}, {kind:"free", name, id}] */
+  function favCrops() {
+    const saved = readJSON(FAV_CROPS_KEY);
+    const presetNames = meta["品目"].map((c) => c["品目"]);
+    if (!Array.isArray(saved)) return presetNames.map((n) => ({ kind: "preset", name: n })); // 初期状態
+    return saved.filter((f) => f && (f.kind === "preset" ? presetNames.indexOf(f.name) >= 0 : f.kind === "free" && f.name && f.id));
+  }
+  function sameCrop(f, c) {
+    return f.kind === c.kind && (f.kind === "preset" ? f.name === c.label : f.id === c.id);
+  }
+  function isFavCrop(c) { return favCrops().some((f) => sameCrop(f, c)); }
+  function toggleFavCrop() {
+    let list = favCrops();
+    if (isFavCrop(crop)) list = list.filter((f) => !sameCrop(f, crop));
+    else list.push(crop.kind === "preset" ? { kind: "preset", name: crop.label } : { kind: "free", name: crop.label, id: crop.id });
+    storeSet(FAV_CROPS_KEY, JSON.stringify(list));
+    renderCropOptions();
+    showCropInfo();
+  }
+  function addPresetFav(name) {
+    const list = favCrops();
+    if (!list.some((f) => f.kind === "preset" && f.name === name)) list.push({ kind: "preset", name: name });
+    storeSet(FAV_CROPS_KEY, JSON.stringify(list));
+  }
+
+  function favProducts() {
+    const v = readJSON(FAV_PRODUCTS_KEY);
+    return Array.isArray(v) ? v.filter((x) => x && x.no && x.name) : [];
+  }
+  function isFavProduct(no) { return favProducts().some((x) => x.no === no); }
+  function toggleFavProduct(no, name) {
+    let list = favProducts();
+    if (list.some((x) => x.no === no)) list = list.filter((x) => x.no !== no);
+    else list.push({ no: no, name: name });
+    storeSet(FAV_PRODUCTS_KEY, JSON.stringify(list));
+    renderFavProducts();
+  }
+  function renderFavProducts() {
+    const list = favProducts();
+    const sel = $("favProd");
+    sel.innerHTML = '<option value="">' + (list.length ? "（お気に入りの農薬を選ぶ：" + list.length + "件）" : "（まだありません。剤の詳細の☆で登録できます）") + "</option>" +
+      list.map((x) => '<option value="' + esc(x.no) + '">' + esc(x.name) + "（第" + esc(x.no) + "号）</option>").join("");
+    sel.disabled = !list.length;
+  }
+
+  // ---- 品目の選択 ----
+  /** プルダウンを作り直す。お気に入りの品目と、いま選んでいる品目（お気に入りでなくても）を並べる */
+  function renderCropOptions() {
+    const sel = $("regCrop");
+    const opts = favCrops().map((f) => f.kind === "preset"
+      ? '<option value="p:' + esc(f.name) + '">' + esc(f.name) + "</option>"
+      : '<option value="f:' + esc(f.id) + '" data-name="' + esc(f.name) + '">' + esc(f.name) + "（作物名）</option>");
+    if (crop && !isFavCrop(crop)) {
+      opts.push('<option value="cur">' + esc(crop.label) + (crop.kind === "free" ? "（作物名）" : "") + "（お気に入り外）</option>");
+    }
+    sel.innerHTML = opts.join("");
+    if (crop) sel.value = isFavCrop(crop) ? (crop.kind === "preset" ? "p:" + crop.label : "f:" + crop.id) : "cur";
+  }
+
   function renderCropSelect() {
     const sel = $("regCrop");
-    sel.innerHTML = meta["品目"].map((c, i) => '<option value="' + i + '">' + esc(c["品目"]) + "</option>").join("") +
-      '<option value="free" id="freeOpt" hidden></option>';
     sel.onchange = () => {
-      if (sel.value === "free") return;
-      setPreset(parseInt(sel.value, 10));
+      const v = sel.value;
+      if (v === "cur") return;
+      if (v.startsWith("p:")) setPreset(meta["品目"].findIndex((c) => c["品目"] === v.slice(2)));
+      else if (v.startsWith("f:")) setFree(sel.options[sel.selectedIndex].dataset.name, v.slice(2), null).catch(() => {});
       afterCropChange();
     };
-    // 前回選んでいた品目を復元する
-    let saved = null;
-    try { saved = JSON.parse(storeGet(CROP_KEY) || "null"); } catch (e) { saved = null; }
+    // 前回選んでいた品目を復元する。無ければお気に入りの先頭（お気に入りが空なら最初の品目）
+    const saved = readJSON(CROP_KEY);
+    const favs = favCrops();
     if (saved && saved.kind === "free" && saved.name && saved.id) {
       setFree(saved.name, saved.id, null).catch(() => {});
+    } else if (saved && meta["品目"].some((c) => c["品目"] === saved.name)) {
+      setPreset(meta["品目"].findIndex((c) => c["品目"] === saved.name));
+    } else if (favs.length && favs[0].kind === "free") {
+      setFree(favs[0].name, favs[0].id, null).catch(() => {});
     } else {
-      const idx = meta["品目"].findIndex((c) => saved && c["品目"] === saved.name);
-      setPreset(Math.max(0, idx));
+      setPreset(Math.max(0, favs.length ? meta["品目"].findIndex((c) => c["品目"] === favs[0].name) : 0));
     }
+    renderFavProducts();
   }
 
   function setPreset(i) {
     const c = meta["品目"][i];
     crop = { kind: "preset", label: c["品目"], names: c["設定した作物名"], id: c["ID"], count: c["剤数"], regSet: null, ready: Promise.resolve() };
-    $("regCrop").value = String(i);
-    $("freeOpt").hidden = true;
     storeSet(CROP_KEY, JSON.stringify({ kind: "preset", name: c["品目"] }));
+    renderCropOptions();
     showCropInfo();
   }
 
   /** フリーワードで選んだ作物名に切り替える。その作物名に登録のある剤の一覧（c/<ID>.json）を読む */
   function setFree(name, id, count) {
     crop = { kind: "free", label: name, names: [name], id: id, count: count, regSet: null, ready: null };
-    const opt = $("freeOpt");
-    opt.textContent = "その他：" + name;
-    opt.hidden = false;
-    $("regCrop").value = "free";
     storeSet(CROP_KEY, JSON.stringify({ kind: "free", name: name, id: id }));
+    renderCropOptions();
     showCropInfo();
     const c = crop;
     // 検索結果の「登録あり／なし」はこの一覧で決まるので、読み終わるまで検索結果を出さない（c.ready を待つ）
@@ -123,10 +191,17 @@
   }
 
   function showCropInfo() {
+    const fav = isFavCrop(crop);
+    const removed = meta["品目"].map((c) => c["品目"]).filter((n) => !favCrops().some((f) => f.kind === "preset" && f.name === n));
     $("regCropNames").innerHTML =
-      "照合する作物名（登録の表記・完全一致）：" + crop.names.map((n) => "<code>" + esc(n) + "</code>").join(" ") +
-      (crop.kind === "free" ? '<br><span class="racnote">フリーワードで選んだ作物は、この表記と完全一致する登録だけを表示します。作物群（野菜類など）での登録は含まれません。</span>' : "") +
-      "<br>この作物に登録のある剤：" + (crop.count == null ? "読み込み中…" : crop.count + "剤");
+      '<button type="button" class="star' + (fav ? " on" : "") + '" id="favCropBtn">' + (fav ? "★ お気に入り（タップで外す）" : "☆ お気に入りに追加") + "</button><br>" +
+      // 照合する作物名は品目によっては十数個になるので、タップで開く形にする
+      (crop.names.length > 2
+        ? "<details><summary>照合する作物名（登録の表記・完全一致）：" + crop.names.length + "表記</summary>" + crop.names.map((n) => "<code>" + esc(n) + "</code>").join(" ") + "</details>"
+        : "照合する作物名（登録の表記・完全一致）：" + crop.names.map((n) => "<code>" + esc(n) + "</code>").join(" ")) +
+      (crop.kind === "free" ? '<span class="racnote">フリーワードで選んだ作物は、この表記と完全一致する登録だけを表示します。作物群（野菜類など）での登録は含まれません。</span>' : "") +
+      '<div>この作物に登録のある剤：' + (crop.count == null ? "読み込み中…" : crop.count + "剤") + "</div>" +
+      (removed.length ? '<div class="restore">お気に入りから外した品目：' + removed.map((n) => '<button type="button" class="plain" data-restore="' + esc(n) + '">＋' + esc(n) + "</button>").join(" ") + "</div>" : "");
     $("regListBtn").textContent = "「" + crop.label + "」に登録のある剤を一覧で見る";
   }
 
@@ -240,7 +315,13 @@
       }
       renderProduct(p, rac, rows);
     })
-      .catch((e) => { out.innerHTML = '<div class="card"><p class="error">' + esc(e.message) + "</p></div>"; });
+      .catch((e) => {
+        // お気に入りに入れた剤が、最新の登録データから無くなった（失効など）場合
+        const gone = /（404）/.test(e.message) && isFavProduct(no);
+        out.innerHTML = '<div class="card"><p class="error">' +
+          (gone ? "この剤（第" + esc(no) + "号）は最新の登録データにありません。登録が失効した可能性があります。ラベルと農林水産省のシステムで確認してください。" : esc(e.message)) + "</p>" +
+          (gone ? '<button type="button" class="plain" id="favProdRemove" data-no="' + esc(no) + '">お気に入りから外す</button>' : "") + "</div>";
+      });
   }
 
   function racBadge(rac, name) {
@@ -253,6 +334,8 @@
   function renderProduct(p, rac, rows) {
     let html = '<div class="card">' +
       '<div class="dname">' + esc(p["農薬の名称"]) + "</div>" +
+      '<button type="button" class="star' + (isFavProduct(p["登録番号"]) ? " on" : "") + '" id="favProdBtn" data-no="' + esc(p["登録番号"]) + '" data-name="' + esc(p["農薬の名称"]) + '">' +
+      (isFavProduct(p["登録番号"]) ? "★ お気に入りの農薬（タップで外す）" : "☆ お気に入りの農薬に追加") + "</button>" +
       '<div class="pmeta">登録番号 第' + esc(p["登録番号"]) + "号 ／ " + esc(p["用途"]) + " ／ " + esc(p["農薬の種類"]) + " ／ " + esc(p["登録を有する者の名称"]) + "</div>" +
       '<table class="ing"><tr><th>有効成分</th><th>濃度</th><th>RACコード</th></tr>' +
       p["有効成分"].map((i) => "<tr><td>" + esc(i["有効成分"]) + "</td><td>" + esc(i["濃度"]) + "</td><td>" + racBadge(rac, i["有効成分"]) + "</td></tr>").join("") +
@@ -393,6 +476,33 @@
   $("regQuery").addEventListener("input", onQuery);
   $("regQuery").addEventListener("focus", () => { loadSearch().catch(() => {}); }, { once: true }); // 入力を始める前に読み込みを始めておく
   $("regListBtn").onclick = showCropList;
+  // お気に入り
+  $("regCropNames").addEventListener("click", (e) => {
+    if (e.target.closest("#favCropBtn")) { toggleFavCrop(); return; }
+    const r = e.target.closest("button[data-restore]");
+    if (r) {
+      addPresetFav(r.dataset.restore);
+      setPreset(meta["品目"].findIndex((c) => c["品目"] === r.dataset.restore));
+      afterCropChange();
+    }
+  });
+  $("regDetail").addEventListener("click", (e) => {
+    const b = e.target.closest("#favProdBtn");
+    if (b) {
+      toggleFavProduct(b.dataset.no, b.dataset.name);
+      const on = isFavProduct(b.dataset.no);
+      b.classList.toggle("on", on);
+      b.textContent = on ? "★ お気に入りの農薬（タップで外す）" : "☆ お気に入りの農薬に追加";
+      return;
+    }
+    const rm = e.target.closest("#favProdRemove");
+    if (rm) { toggleFavProduct(rm.dataset.no, ""); clearDetail(); }
+  });
+  $("favProd").addEventListener("change", (e) => {
+    const no = e.target.value;
+    e.target.value = "";
+    if (no) openProduct(no);
+  });
   $("cropQuery").addEventListener("input", onCropQuery);
   $("cropResults").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-crop]");
