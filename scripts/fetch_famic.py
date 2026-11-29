@@ -236,7 +236,10 @@ def build(cfg, basic, applies):
 #   data/famic/r/<登録番号>.json     … 1剤分の全作物の適用表（選んだ品目に登録がある剤を選んだときに読む）
 #   data/famic/crops.json            … 全作物名の一覧（フリーワードで作物を探すときに読む）
 #   data/famic/c/<作物名ID>.json     … その作物名に登録のある剤の登録番号（フリーワードで作物を選んだときに読む）
+#   data/famic/pest/p/<品目ID>.json   … プルダウンの品目の「病害虫名 → 登録のある剤」索引（病害虫から探すときに読む）
+#   data/famic/pest/c/<作物名ID>.json … フリーワードで選んだ作物名の同じ索引
 #   ※適用表の絞り込み（作物名の完全一致）は画面側で行う。品目を増やしても1回に読む量は増えない。
+PEST_COLS = ["登録番号", "作物名", "希釈倍数使用量", "使用時期"]
 FAMIC_DIR = os.path.join(DATA_DIR, "famic")
 ROW_COLS = APPLY_KEEP + ["総使用回数"]
 SEARCH_COLS = ["登録番号", "農薬の名称", "農薬の種類", "用途", "有効成分", "登録のある品目ID"]
@@ -281,7 +284,18 @@ def swap_in(new_dir, old_dir, meta_tmp):
         raise
 
 
-def write_all(products, meta):
+def pest_index(entries):
+    """[(病害虫名, 登録番号, 作物名, 希釈倍数使用量, 使用時期), ...] を、病害虫名ごとにまとめる（重複は除く）。"""
+    out = {}
+    for pest, no, crop_name, dil, period in entries:
+        rows = out.setdefault(pest, [])
+        row = [no, crop_name, dil, period]
+        if row not in rows:
+            rows.append(row)
+    return {"列": PEST_COLS, "病害虫": out}
+
+
+def write_all(products, meta, crops=None):
     """新しいデータを別フォルダにすべて作り終えてから、古いものと入れ替える。
 
     途中で失敗したら新しいフォルダを消すだけで、公開中の data/ には触れない。
@@ -327,6 +341,23 @@ def write_all(products, meta):
         })
         for name, nos in by_crop.items():
             dump(os.path.join(new_dir, "c", f"{crop_id(name)}.json"), nos)
+
+        # 病害虫から探すための索引（作物名ごと・プルダウンの品目ごと）
+        by_crop_pest = {}
+        by_preset_pest = {k: [] for k in (crops or {})}
+        targets = {k: {norm(n) for n in v["設定した作物名"]} for k, v in (crops or {}).items()}
+        for p in ordered:
+            for row in p["全適用"]:
+                e = (row["適用病害虫雑草名"], p["登録番号"], row["作物名"], row["希釈倍数使用量"], row["使用時期"])
+                by_crop_pest.setdefault(row["作物名"], []).append(e)
+                key = norm(row["作物名"])
+                for k, t in targets.items():
+                    if key in t:  # 品目の作物名と完全一致（全角・半角のみ同一視）する行だけ
+                        by_preset_pest[k].append(e)
+        for name, entries in by_crop_pest.items():
+            dump(os.path.join(new_dir, "pest", "c", f"{crop_id(name)}.json"), pest_index(entries))
+        for k, entries in by_preset_pest.items():
+            dump(os.path.join(new_dir, "pest", "p", f"{crops[k]['ID']}.json"), pest_index(entries))
         dump(meta_tmp, meta, pretty=True)
 
         # ここまで全部できたら入れ替える（meta.json は最後。データより先に日付だけ新しくならないように）
@@ -386,7 +417,7 @@ def main():
         "警告": warnings,
         "ファイル": files_meta,
     }
-    write_all(products, meta)
+    write_all(products, meta, crops)
     print(f"全登録剤: {len(products)} 剤")
     for k, v in crops.items():
         print(f"品目「{k}」: {v['剤数']} 剤 / 一致した表記 {v['一致した作物名と行数']}")

@@ -187,3 +187,19 @@ test("散布液量の範囲判定：範囲内・範囲外・未入力", () => {
   assert.equal(L.checkRate(NaN, r), "unknown");
   assert.equal(L.checkRate(200, null), "unknown");
 });
+
+// ---- 病害虫の候補 ----
+test("病害虫の候補：ひらがなでも探せ、完全一致・先頭一致を上に、空の名前は出さない", () => {
+  const idx = {
+    "うどんこ病": [["1", "ﾒﾛﾝ", "2000倍", "収穫前日まで"], ["2", "ﾒﾛﾝ", "1000倍", "収穫前日まで"], ["1", "野菜類", "2000倍", "収穫前日まで"]],
+    "ｱﾌﾞﾗﾑｼ類": [["3", "ﾒﾛﾝ", "2000倍", "収穫前日まで"]],
+    "ﾜﾀｱﾌﾞﾗﾑｼ": [["4", "ﾒﾛﾝ", "1000倍", "収穫7日前まで"]],
+    "": [["5", "ﾒﾛﾝ", "-", "-"]],
+  };
+  const r = L.findPests(idx, "うどんこ");
+  assert.deepEqual(r.hits, [{ name: "うどんこ病", count: 2 }]); // 同じ剤（登録番号1）は1剤と数える
+  const a = L.findPests(idx, "あぶらむし");
+  assert.deepEqual(a.hits.map((h) => h.name), ["ｱﾌﾞﾗﾑｼ類", "ﾜﾀｱﾌﾞﾗﾑｼ"]); // 先頭一致が上
+  assert.equal(L.findPests(idx, "わたあぶらむし").hits.length, 1);  // 細かい名前では「〇〇類」は出ない（画面で注意を出す）
+  assert.equal(L.findPests(idx, "  ").total, 0);
+});
