@@ -205,5 +205,26 @@
     });
   }
 
-  return { parseRate, checkRate, exclusionGroupHints, cropCondition, normExact, normSearch, parseDilution, checkDilution, daysOld, isStale, STALE_DAYS, cropMatches, searchProducts, mapTotals, racFor, findCropNames, rowsForCrop };
+  /**
+   * 病害虫名の候補を探す（候補を出すための部分一致。ひらがな・カタカナ・全角半角の違いは吸収）。
+   * index は pest/*.json の「病害虫」（病害虫名 → [[登録番号, 作物名, 希釈倍数, 使用時期], ...]）。
+   * 返す count は、その病害虫名で登録のある剤の数（重複なし）。病害虫名が空の行は候補にしない。
+   */
+  function findPests(index, query, limit) {
+    const q = normSearch(query);
+    if (!q) return { hits: [], total: 0 };
+    const scored = [];
+    for (const name of Object.keys(index)) {
+      if (!name) continue;
+      const n = normSearch(name);
+      const pos = n.indexOf(q);
+      if (pos < 0) continue;
+      const count = new Set(index[name].map((r) => r[0])).size;
+      scored.push([n === q ? 0 : pos === 0 ? 1 : 2, { name: name, count: count }]);
+    }
+    scored.sort((a, b) => a[0] - b[0] || b[1].count - a[1].count);
+    return { hits: scored.slice(0, limit || 30).map((x) => x[1]), total: scored.length };
+  }
+
+  return { findPests, parseRate, checkRate, exclusionGroupHints, cropCondition, normExact, normSearch, parseDilution, checkDilution, daysOld, isStale, STALE_DAYS, cropMatches, searchProducts, mapTotals, racFor, findCropNames, rowsForCrop };
 });

@@ -6,6 +6,7 @@
  *   検索する   → data/famic/search.json（全登録剤の一覧）
  *   剤を選ぶ   → data/famic/p/<登録番号>.json（剤の詳細）、data/famic/r/<登録番号>.json（適用表）、data/rac.json
  *   作物をフリーワードで探す → data/famic/crops.json（作物名の一覧）、選んだら data/famic/c/<ID>.json
+ *   病害虫から探す → data/famic/pest/p/<品目ID>.json（プルダウンの品目）または pest/c/<作物名ID>.json（フリーワードの作物）
  * 適用表は、選んでいる品目の作物名と「完全一致」（全角・半角の違いのみ同一視）する行だけを表示する。
  */
 (function () {
@@ -208,9 +209,79 @@
   function afterCropChange() {
     $("cropQuery").value = "";
     $("cropResults").innerHTML = "";
+    $("pestQuery").value = "";
+    $("pestResults").innerHTML = "";
+    selectedPest = null;
     clearDetail();
     if ($("regQuery").value.trim()) runSearch();
     else $("regResults").innerHTML = "";
+  }
+
+  // ---- 病害虫から探す ----
+  let selectedPest = null; // 病害虫から剤を開いたとき、その病害虫の行を目立たせる
+
+  function pestIndex(c) {
+    return getJSON("data/famic/pest/" + (c.kind === "preset" ? "p/" : "c/") + encodeURIComponent(c.id) + ".json");
+  }
+
+  let pestTimer = null;
+  function onPestQuery() {
+    clearTimeout(pestTimer);
+    pestTimer = setTimeout(runPestSearch, 150);
+  }
+  function runPestSearch() {
+    const q = $("pestQuery").value;
+    const out = $("pestResults");
+    if (!q.trim()) { out.innerHTML = ""; return; }
+    const c = crop;
+    pestIndex(c).then((d) => {
+      if (crop !== c) return;
+      const res = L.findPests(d["病害虫"], q, 30);
+      const note = '<p class="caution">病害虫は「○○類」でまとめて登録されていることがあります（例：ｱﾌﾞﾗﾑｼ類）。細かい名前（例：わたあぶらむし）だけでなく、広い名前（例：あぶらむし）でも探してください。</p>';
+      if (!res.total) { out.innerHTML = '<p class="empty">「' + esc(c.label) + "」の登録に、この名前を含む病害虫はありません。病害虫名には漢字が使われていることがあるので、漢字でも試してください（例：「はいいろかび」→「灰色かび」）。</p>" + note; return; }
+      out.innerHTML = '<p class="hint">「' + esc(c.label) + "」の登録にある病害虫名（登録の表記）：" + res.total + "件。1つ選んでください。</p>" + note +
+        '<ul class="plist">' + res.hits.map((h) => '<li><button type="button" data-pest="' + esc(h.name) + '"><span class="pname">' + esc(h.name) + '</span><span class="pmeta">' + h.count + "剤</span></button></li>").join("") + "</ul>";
+    }).catch((e) => { out.innerHTML = '<p class="error">' + esc(e.message) + "</p>"; });
+  }
+
+  /** 選んだ病害虫で登録のある剤の一覧。RACコードの順に並べ、同じ系統の連用を避けやすくする */
+  function showPestProducts(pest) {
+    const out = $("regResults");
+    const c = crop;
+    selectedPest = pest;
+    $("regQuery").value = "";
+    clearDetail();
+    out.innerHTML = '<p class="empty">読み込んでいます…</p>';
+    Promise.all([pestIndex(c), loadSearch(), getJSON("data/rac.json").catch(() => null)]).then(([d, , rac]) => {
+      if (crop !== c) return;
+      const rows = d["病害虫"][pest] || [];
+      const byNo = {};
+      rows.forEach((r) => (byNo[r[0]] = byNo[r[0]] || []).push(r));
+      const items = Object.keys(byNo).map((no) => {
+        const sr = searchRows.find((x) => x[0] === no);
+        const racs = sr ? sr[4].map((i) => L.racFor(rac ? rac["成分"] : null, i)) : [];
+        // コードが分かる剤を先に、要確認・対象外を後に。その中はRACコードの表示順、同じなら名前順
+        const known = racs.length && racs.some((r) => r.status === "ok" || r.status === "区分要確認") ? 0 : 1;
+        const key = racs.map((r) => r.label).join(" / ");
+        return { no: no, sr: sr, racs: racs, known: known, key: key, rows: byNo[no] };
+      }).sort((a, b) => a.known - b.known || a.key.localeCompare(b.key, "ja", { numeric: true }) || (a.sr ? a.sr[1] : "").localeCompare(b.sr ? b.sr[1] : "", "ja"));
+      out.innerHTML = '<p class="hint">「' + esc(c.label) + "」×「" + esc(pest) + "」で登録のある剤：" + items.length + "剤（RACコードの順）。同じRACコードの剤を続けて使わないよう、ローテーションの参考にしてください。</p>" +
+        '<ul class="plist">' + items.map((it, i) => {
+          // RACコードが変わるところに見出し（グループごとの剤数つき）を入れる
+          const head = i === 0 || items[i - 1].key !== it.key
+            ? '<li class="grp">' + esc(it.key || "RACコード不明") + "（" + items.filter((x) => x.key === it.key).length + "剤）</li>" : "";
+          const name = it.sr ? it.sr[1] : "第" + it.no + "号";
+          const badges = it.racs.map((r) => '<span class="racbadge' + (r.status === "ok" ? "" : " chk") + '">' + esc(r.label) + "</span>").join("");
+          const uses = [];
+          it.rows.forEach((r) => {
+            const s = (r[2] || "-") + " ／ " + (r[3] || "-") + (L.cropCondition(r[1]) ? "（" + r[1] + "）" : "");
+            if (uses.indexOf(s) < 0) uses.push(s);
+          });
+          return head + '<li><button type="button" data-no="' + esc(it.no) + '"><span class="pname">' + esc(name) + "</span>" + badges +
+            '<span class="pmeta">' + uses.map(esc).join("<br>") + "</span></button></li>";
+        }).join("") + "</ul>" +
+        '<p class="src">RACコード出典：' + (rac ? esc(rac["出典"]) + " " + esc(rac["版"]) : "（読み込めませんでした）") + "。抵抗性対策は地元の病害虫防除所等の指導を受けてください。</p>";
+    }).catch((e) => { out.innerHTML = '<p class="error">' + esc(e.message) + "</p>"; });
   }
 
   /** 検索用一覧の1行（r）が、選んでいる品目に登録ありか */
@@ -267,6 +338,7 @@
   }
 
   function showCropList() {
+    selectedPest = null;
     const out = $("regResults");
     $("regQuery").value = "";
     out.innerHTML = '<p class="empty">読み込んでいます…</p>';
@@ -356,14 +428,18 @@
       return;
     }
 
+    // 病害虫から開いたときは、その病害虫の行を先頭に並べて目立たせる
+    if (selectedPest) rows = rows.filter((a) => a["適用病害虫雑草名"] === selectedPest).concat(rows.filter((a) => a["適用病害虫雑草名"] !== selectedPest));
     html += '<p class="hint">「' + esc(crop.label) + "」として照合した適用表：" + rows.length + "行（作物名は登録の表記のまま）</p>";
     rows.forEach((a, idx) => {
+      const hit = selectedPest && a["適用病害虫雑草名"] === selectedPest;
       const range = L.parseDilution(a["希釈倍数使用量"]);
       const totals = L.mapTotals(p["有効成分"], a["総使用回数"]);
       const extra = ["適用場所", "使用目的", "くん蒸時間", "くん蒸温度", "適用土壌", "適用地帯名", "適用農薬名"]
         .filter((k) => a[k] && a[k] !== "-").map((k) => "<tr><th>" + k + "</th><td>" + esc(a[k]) + "</td></tr>").join("");
       const cond = L.cropCondition(a["作物名"]);
-      html += '<div class="card arow">' +
+      html += '<div class="card arow' + (hit ? " hit" : "") + '">' +
+        (hit ? '<span class="hitlabel">検索した病害虫</span>' : "") +
         (cond ? '<div class="alert"><b>' + esc(cond) + "</b></div>" : "") +
         '<table class="kv">' +
         "<tr><th>作物名</th><td><b>" + esc(a["作物名"]) + "</b></td></tr>" +
@@ -499,11 +575,18 @@
     if (rm) { toggleFavProduct(rm.dataset.no, ""); clearDetail(); }
   });
   $("favProd").addEventListener("change", (e) => {
+    selectedPest = null;
     const no = e.target.value;
     e.target.value = "";
     if (no) openProduct(no);
   });
   $("cropQuery").addEventListener("input", onCropQuery);
+  $("pestQuery").addEventListener("input", onPestQuery);
+  $("pestResults").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-pest]");
+    if (b) showPestProducts(b.dataset.pest);
+  });
+  $("regQuery").addEventListener("input", () => { selectedPest = null; });
   $("cropResults").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-crop]");
     if (!b) return;
