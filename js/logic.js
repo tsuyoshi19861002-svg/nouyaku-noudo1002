@@ -141,6 +141,8 @@
    * 「野菜類(…ﾒﾛﾝ…を除く)」のように、検索語が「を除く」の括弧の中にしか出てこない表記は、
    * その作物を対象から外している登録の可能性が高いので、blocked:true（選べない）にする。
    * list は crops.json の「作物名」配列（[作物名, ID, 剤数]）。
+   * 入力した言葉の一部になっている作物名（例：「水稲」に対する「稲」、「ミニトマト」に対する「ﾄﾏﾄ」）も
+   * broader:true として候補に出す（登録が広い名前で書かれていることがあるため）。
    */
   function findCropNames(list, query, limit) {
     const q = normSearch(query);
@@ -149,7 +151,13 @@
     for (const c of list) {
       const n = normSearch(c[0]);
       const pos = n.indexOf(q);
-      if (pos < 0) continue;
+      if (pos < 0) {
+        // 入力の一部になっている、より広い作物名（括弧や区切りを含まない単純な名前だけ）
+        if (n && n !== q && q.indexOf(n) >= 0 && !/[(),、､]/.test(n)) {
+          scored.push([0.5, { name: c[0], id: c[1], count: c[2], blocked: false, broader: true }]); // 完全一致の次に出す
+        }
+        continue;
+      }
       const before = n.slice(0, pos);
       const inParen = (before.split("(").length - 1) > (before.split(")").length - 1);
       const blocked = inParen && n.indexOf(normSearch("を除く")) >= 0; // 検索用の正規化でひらがなはカタカナになるので同じ変換をかける

@@ -131,14 +131,14 @@
   /** プルダウンを作り直す。お気に入りの品目と、いま選んでいる品目（お気に入りでなくても）を並べる */
   function renderCropOptions() {
     const sel = $("regCrop");
-    const opts = favCrops().map((f) => f.kind === "preset"
+    const opts = ['<option value="none">（品目を選ばない）</option>'].concat(favCrops().map((f) => f.kind === "preset"
       ? '<option value="p:' + esc(f.name) + '">' + esc(f.name) + "</option>"
-      : '<option value="f:' + esc(f.id) + '" data-name="' + esc(f.name) + '">' + esc(f.name) + "（作物名）</option>");
-    if (crop && !isFavCrop(crop)) {
+      : '<option value="f:' + esc(f.id) + '" data-name="' + esc(f.name) + '">' + esc(f.name) + "（作物名）</option>"));
+    if (crop && crop.kind !== "none" && !isFavCrop(crop)) {
       opts.push('<option value="cur">' + esc(crop.label) + (crop.kind === "free" ? "（作物名）" : "") + "（お気に入り外）</option>");
     }
     sel.innerHTML = opts.join("");
-    if (crop) sel.value = isFavCrop(crop) ? (crop.kind === "preset" ? "p:" + crop.label : "f:" + crop.id) : "cur";
+    if (crop) sel.value = crop.kind === "none" ? "none" : isFavCrop(crop) ? (crop.kind === "preset" ? "p:" + crop.label : "f:" + crop.id) : "cur";
   }
 
   function renderCropSelect() {
@@ -146,14 +146,17 @@
     sel.onchange = () => {
       const v = sel.value;
       if (v === "cur") return;
-      if (v.startsWith("p:")) setPreset(meta["品目"].findIndex((c) => c["品目"] === v.slice(2)));
+      if (v === "none") setNone();
+      else if (v.startsWith("p:")) setPreset(meta["品目"].findIndex((c) => c["品目"] === v.slice(2)));
       else if (v.startsWith("f:")) setFree(sel.options[sel.selectedIndex].dataset.name, v.slice(2), null).catch(() => {});
       afterCropChange();
     };
     // 前回選んでいた品目を復元する。無ければお気に入りの先頭（お気に入りが空なら最初の品目）
     const saved = readJSON(CROP_KEY);
     const favs = favCrops();
-    if (saved && saved.kind === "free" && saved.name && saved.id) {
+    if (saved && saved.kind === "none") {
+      setNone();
+    } else if (saved && saved.kind === "free" && saved.name && saved.id) {
       setFree(saved.name, saved.id, null).catch(() => {});
     } else if (saved && meta["品目"].some((c) => c["品目"] === saved.name)) {
       setPreset(meta["品目"].findIndex((c) => c["品目"] === saved.name));
@@ -163,6 +166,14 @@
       setPreset(Math.max(0, favs.length ? meta["品目"].findIndex((c) => c["品目"] === favs[0].name) : 0));
     }
     renderFavProducts();
+  }
+
+  /** 品目を選ばない状態。病害虫・農薬名から探せるが、適用表は品目を選ぶまで出さない */
+  function setNone() {
+    crop = { kind: "none", label: "品目を選ばない", names: [], id: null, count: null, regSet: null, ready: Promise.resolve() };
+    storeSet(CROP_KEY, JSON.stringify({ kind: "none" }));
+    renderCropOptions();
+    showCropInfo();
   }
 
   function setPreset(i) {
@@ -192,6 +203,13 @@
   }
 
   function showCropInfo() {
+    if (crop.kind === "none") {
+      $("regCropNames").innerHTML = '<span class="racnote">品目を選ばずに、病害虫名や農薬名から探せます。病害虫から探すと、登録のある作物名ごとに件数が出ます。適用表（倍率など）は品目か作物名を選ぶと表示されます。</span>';
+      $("regListBtn").textContent = "品目を選ぶと、登録のある剤を一覧で見られます";
+      $("regListBtn").disabled = true;
+      return;
+    }
+    $("regListBtn").disabled = false;
     const fav = isFavCrop(crop);
     const removed = meta["品目"].map((c) => c["品目"]).filter((n) => !favCrops().some((f) => f.kind === "preset" && f.name === n));
     $("regCropNames").innerHTML =
@@ -221,6 +239,7 @@
   let selectedPest = null; // 病害虫から剤を開いたとき、その病害虫の行を目立たせる
 
   function pestIndex(c) {
+    if (c.kind === "none") return getJSON("data/famic/pest/all.json"); // 病害虫名 → 作物名ごとの剤数
     return getJSON("data/famic/pest/" + (c.kind === "preset" ? "p/" : "c/") + encodeURIComponent(c.id) + ".json");
   }
 
@@ -238,9 +257,24 @@
       if (crop !== c) return;
       const res = L.findPests(d["病害虫"], q, 30);
       const note = '<p class="caution">病害虫は「○○類」でまとめて登録されていることがあります（例：ｱﾌﾞﾗﾑｼ類）。細かい名前（例：わたあぶらむし）だけでなく、広い名前（例：あぶらむし）でも探してください。</p>';
-      if (!res.total) { out.innerHTML = '<p class="empty">「' + esc(c.label) + "」の登録に、この名前を含む病害虫はありません。病害虫名には漢字が使われていることがあるので、漢字でも試してください（例：「はいいろかび」→「灰色かび」）。</p>" + note; return; }
-      out.innerHTML = '<p class="hint">「' + esc(c.label) + "」の登録にある病害虫名（登録の表記）：" + res.total + "件。1つ選んでください。</p>" + note +
-        '<ul class="plist">' + res.hits.map((h) => '<li><button type="button" data-pest="' + esc(h.name) + '"><span class="pname">' + esc(h.name) + '</span><span class="pmeta">' + h.count + "剤</span></button></li>").join("") + "</ul>";
+      const where = c.kind === "none" ? "全作物" : "「" + esc(c.label) + "」";
+      const unit = c.kind === "none" ? "作物" : "剤";
+      if (!res.total) { out.innerHTML = '<p class="empty">' + where + "の登録に、この名前を含む病害虫はありません。病害虫名には漢字が使われていることがあるので、漢字でも試してください（例：「はいいろかび」→「灰色かび」）。</p>" + note; return; }
+      out.innerHTML = '<p class="hint">' + where + "の登録にある病害虫名（登録の表記）：" + res.total + "件。1つ選んでください。</p>" + note +
+        '<ul class="plist">' + res.hits.map((h) => '<li><button type="button" data-pest="' + esc(h.name) + '"><span class="pname">' + esc(h.name) + '</span><span class="pmeta">' + h.count + unit + "</span></button></li>").join("") + "</ul>";
+    }).catch((e) => { out.innerHTML = '<p class="error">' + esc(e.message) + "</p>"; });
+  }
+
+  /** 品目を選ばずに病害虫を選んだとき：その病害虫で登録のある作物名と剤数の一覧 */
+  function showPestCrops(pest) {
+    const out = $("regResults");
+    selectedPest = pest;
+    clearDetail();
+    pestIndex(crop).then((d) => {
+      const list = d["病害虫"][pest] || [];
+      out.innerHTML = '<p class="hint">「' + esc(pest) + "」で登録のある作物名（登録の表記）：" + list.length + "件。作物名を選ぶと、その作物で登録のある剤が出ます。</p>" +
+        '<p class="caution">作物群（野菜類など）や「○○(施設栽培)」の登録は、別の作物名として並びます。目的の作物に当てはまるかは、登録の表記をよく見て判断してください。</p>' +
+        '<ul class="plist">' + list.map((x) => '<li><button type="button" data-pestcrop="' + esc(x[1]) + '" data-name="' + esc(x[0]) + '"><span class="pname">' + esc(x[0]) + '</span><span class="pmeta">' + x[2] + "剤</span></button></li>").join("") + "</ul>";
     }).catch((e) => { out.innerHTML = '<p class="error">' + esc(e.message) + "</p>"; });
   }
 
@@ -306,7 +340,9 @@
       out.innerHTML = '<p class="hint">登録で使われている作物名の表記：' + res.total + "件" + (res.total > res.hits.length ? "（上位" + res.hits.length + "件）" : "") + "。表示する表記を1つ選んでください。</p>" +
         '<ul class="plist">' + res.hits.map((h) => h.blocked
           ? '<li><div class="blocked"><span class="pname">' + esc(h.name) + '</span><span class="badge ng">選べません</span><span class="pmeta">「' + esc(q) + "」を除く登録と考えられる表記です</span></div></li>"
-          : '<li><button type="button" data-crop="' + esc(h.id) + '" data-name="' + esc(h.name) + '"><span class="pname">' + esc(h.name) + '</span><span class="pmeta">' + h.count + "剤</span></button></li>"
+          : '<li><button type="button" data-crop="' + esc(h.id) + '" data-name="' + esc(h.name) + '"><span class="pname">' + esc(h.name) + "</span>" +
+            (h.broader ? '<span class="badge ok">より広い名前</span>' : "") + '<span class="pmeta">' + h.count + "剤" +
+            (h.broader ? "（殺菌剤・殺虫剤などが、この名前で登録されていることがあります）" : "") + "</span></button></li>"
         ).join("") + "</ul>";
     }).catch((e) => { out.innerHTML = '<p class="error">' + esc(e.message) + "</p>"; });
   }
@@ -354,10 +390,10 @@
     let html = '<ul class="plist">', lastUse = null;
     for (const r of rows) {
       if (grouped && r[3] !== lastUse) { html += '<li class="grp">' + esc(r[3]) + "</li>"; lastUse = r[3]; }
-      const has = hasReg(r);
+      const has = crop.kind === "none" ? null : hasReg(r);
       html += '<li><button type="button" data-no="' + esc(r[0]) + '">' +
         '<span class="pname">' + esc(r[1]) + "</span>" +
-        '<span class="badge ' + (has ? "ok" : "ng") + '">' + esc(crop.label) + (has ? " 登録あり" : " 登録なし") + "</span>" +
+        (has === null ? "" : '<span class="badge ' + (has ? "ok" : "ng") + '">' + esc(crop.label) + (has ? " 登録あり" : " 登録なし") + "</span>") +
         '<span class="pmeta">第' + esc(r[0]) + "号 ／ " + esc(r[3]) + " ／ " + esc(r[2]) + "</span></button></li>";
     }
     return html + "</ul>";
@@ -377,6 +413,7 @@
       getJSON("data/rac.json").catch(() => null), // RAC表が読めなくても登録内容は表示する（RACは全て要確認になる）
     ]).then(([p, table, rac]) => {
       if (crop !== c) return; // 読み込み中に品目を切り替えた
+      if (c.kind === "none") { renderNoCrop(p, rac); return; }
       // 選んでいる品目の作物名と完全一致する行だけを使う
       const rows = L.rowsForCrop(table, c.names);
       // 一覧の「登録あり／なし」と実際の行が食い違ったら、どちらも信用せず表示を止める
@@ -396,6 +433,15 @@
       });
   }
 
+  /** 品目を選んでいないときの剤の表示：剤の情報と登録のある作物名だけ。適用表・倍率の引き継ぎは出さない */
+  function renderNoCrop(p, rac) {
+    const others = p["登録作物名"] || [];
+    $("regDetail").innerHTML = productHeader(p, rac) +
+      '<div class="card"><div class="caution"><b>品目が選ばれていません。</b>適用表（倍率・使用時期・回数）を見るには、上の「品目」で品目を選ぶか、フリーワードで作物名を選んでください。</div>' +
+      '<p class="hint">この剤が登録されている作物名（登録の表記のまま・' + others.length + "件）</p>" +
+      '<p class="crops">' + (others.length ? others.map(esc).join("、") : "（なし）") + "</p></div>";
+  }
+
   function racBadge(rac, name) {
     const r = L.racFor(rac ? rac["成分"] : null, name);
     const cls = r.status === "ok" ? "rac" : r.status === "対象外" ? "rac na" : "rac chk";
@@ -403,8 +449,8 @@
       (r.status === "ok" ? "" : '<span class="racnote">' + esc(r.detail) + "</span>");
   }
 
-  function renderProduct(p, rac, rows) {
-    let html = '<div class="card">' +
+  function productHeader(p, rac) {
+    return '<div class="card">' +
       '<div class="dname">' + esc(p["農薬の名称"]) + "</div>" +
       '<button type="button" class="star' + (isFavProduct(p["登録番号"]) ? " on" : "") + '" id="favProdBtn" data-no="' + esc(p["登録番号"]) + '" data-name="' + esc(p["農薬の名称"]) + '">' +
       (isFavProduct(p["登録番号"]) ? "★ お気に入りの農薬（タップで外す）" : "☆ お気に入りの農薬に追加") + "</button>" +
@@ -415,6 +461,10 @@
       (rac ? '<p class="src">RACコード出典：' + esc(rac["出典"]) + " " + esc(rac["版"]) + '（<a href="' + esc(rac["出典ページ"]) + '" target="_blank" rel="noopener">クロップライフジャパン</a>）。抵抗性対策は地元の病害虫防除所等の指導を受けてください。</p>'
            : '<p class="error">RACコード表を読み込めませんでした（すべて要確認として扱ってください）。</p>') +
       "</div>";
+  }
+
+  function renderProduct(p, rac, rows) {
+    let html = productHeader(p, rac);
 
     if (!rows.length) {
       // 選んだ品目に登録が無い：適用表は出さず、倍率も引き継がない
@@ -584,7 +634,19 @@
   $("pestQuery").addEventListener("input", onPestQuery);
   $("pestResults").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-pest]");
-    if (b) showPestProducts(b.dataset.pest);
+    if (!b) return;
+    if (crop.kind === "none") showPestCrops(b.dataset.pest);
+    else showPestProducts(b.dataset.pest);
+  });
+  // 品目なしの病害虫検索で作物名を選んだ：その作物名（フリーワードと同じ扱い）に切り替えて剤の一覧を出す
+  $("regResults").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-pestcrop]");
+    if (!b) return;
+    const pest = selectedPest;
+    setFree(b.dataset.name, b.dataset.pestcrop, null).catch(() => {});
+    $("cropQuery").value = "";
+    $("cropResults").innerHTML = "";
+    showPestProducts(pest);
   });
   $("regQuery").addEventListener("input", () => { selectedPest = null; });
   $("cropResults").addEventListener("click", (e) => {
