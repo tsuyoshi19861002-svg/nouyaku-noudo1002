@@ -4,6 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>農薬 希釈計算・登録確認</title>
+<!-- ホーム画面に追加（アプリのように使う）ための設定 -->
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#2f6b3a">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="農薬計算">
 <style>
   :root {
     --bg: #f5f6f2; --card: #ffffff; --ink: #1f2a1f; --sub: #5b665b;
@@ -123,6 +129,7 @@
   .carry button { flex: 1; padding: 10px; font-size: 15px; font-weight: 700; border: 0; border-radius: 10px; background: var(--accent); color: #fff; cursor: pointer; }
   .linkok { border: 2px solid var(--accent); font-size: 14px; }
   .linkng { border: 2px solid var(--err); font-size: 14px; }
+  #offline { background: var(--warn-soft); color: var(--warn); border: 1px solid #e0b860; border-radius: 10px; padding: 8px 12px; font-size: 13px; margin-bottom: 8px; }
   .inwarn:empty { display: none; }
   .caution-inline { color: var(--warn); font-weight: 700; background: var(--warn-soft); padding: 0 4px; border-radius: 4px; }
   .seg.need { outline: 3px solid var(--err); outline-offset: 2px; }
@@ -146,6 +153,7 @@
 </head>
 <body>
 <main>
+  <div id="offline" class="hidden">オフラインです。前に表示したときに保存したデータを使っています（登録剤の画面の「データ取得日」を確認してください）。</div>
   <h1>農薬 希釈計算・登録確認</h1>
   <p class="lead">水と薬剤の量の計算と、農薬の登録内容（使える作物・倍率・時期・回数）の確認ができます。</p>
 
@@ -350,6 +358,16 @@
     }
   }
   window.NoyakuShowTab = showTab;
+
+  // オフライン対応：サービスワーカーを登録（対応していないブラウザでは何もしない）
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => { navigator.serviceWorker.register("sw.js").catch(() => {}); });
+  }
+  // 電波がないときは、保存済みのデータを使っていることを上に表示する
+  function showOffline() { $("offline").classList.toggle("hidden", navigator.onLine !== false); }
+  window.addEventListener("online", showOffline);
+  window.addEventListener("offline", showOffline);
+  showOffline();
 
   // トップに戻るボタン：画面1枚分ほどスクロールしたら表示する
   const toTop = $("toTop");

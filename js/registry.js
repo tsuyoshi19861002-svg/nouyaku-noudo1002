@@ -23,7 +23,10 @@
   const cache = {};
   function getJSON(path) {
     if (!cache[path]) {
-      cache[path] = fetch(path).then((r) => {
+      cache[path] = fetch(path).catch(() => {
+        // 通信できない（オフライン）。一度開いたデータはサービスワーカーが返すので、ここに来るのは未保存のものだけ
+        throw new Error("通信できないため読み込めませんでした。電波のある所で一度開くと保存され、次からはオフラインでも表示できます。");
+      }).then((r) => {
         if (!r.ok) throw new Error(path + " を読み込めませんでした（" + r.status + "）");
         return r.json();
       });
