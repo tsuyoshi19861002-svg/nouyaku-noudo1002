@@ -555,7 +555,7 @@
     });
     $("regDetail").innerHTML = html;
     $("regDetail").querySelectorAll(".carry button").forEach((b) => {
-      b.onclick = () => carry(p, rows[parseInt(b.dataset.row, 10)], parseFloat(b.dataset.dil));
+      b.onclick = () => carry(p, rows[parseInt(b.dataset.row, 10)], parseFloat(b.dataset.dil), rac);
     });
   }
 
@@ -579,8 +579,19 @@
   // ---- 希釈計算への引き継ぎ ----
   let linked = null; // { product, row, range }
 
-  function carry(p, row, dil) {
-    linked = { product: p, row: row, range: L.parseDilution(row["希釈倍数使用量"]), rateRange: L.parseRate(row["散布液量"]), crop: crop.label, cropRef: crop };
+  /** 剤のRACコード（区分が分かるものだけ。例 ["FRAC 11", "FRAC M5"]）。前回と同じ系統かの判定と記録に使う */
+  function racCodesOf(p, rac) {
+    const out = [];
+    p["有効成分"].forEach((i) => {
+      const r = L.racFor(rac ? rac["成分"] : null, i["有効成分"]);
+      if (r.status === "ok" || r.status === "区分要確認") r.label.split(" / ").forEach((c) => { if (out.indexOf(c) < 0) out.push(c); });
+    });
+    return out;
+  }
+
+  function carry(p, row, dil, rac) {
+    linked = { product: p, row: row, range: L.parseDilution(row["希釈倍数使用量"]), rateRange: L.parseRate(row["散布液量"]), crop: crop.label, cropRef: crop,
+      racCodes: racCodesOf(p, rac), logDate: todayIso(), logMsg: "" };
     const dilInput = $("dil");
     dilInput.value = String(dil);
     window.NoyakuShowTab("fwd");
@@ -640,8 +651,80 @@
        st === "unknown" ? '<div class="alert">倍率を入れてください（登録の範囲：' + rangeText + "）。</div>" : "") +
       rateMsg +
       '<p class="hint">ラベルと農林水産省「農薬登録情報提供システム」で確認してから使用してください。登録情報はFAMICのデータを加工したものです（出典と免責は「登録剤を調べる」タブに記載）。</p>' +
+      usesHTML() + logAddHTML() +
       '<button type="button" id="unlink" class="plain">照合をやめる</button>';
     $("unlink").onclick = () => { linked = null; renderLink(); };
+    $("logDate").onchange = (e) => { linked.logDate = e.target.value; };
+    $("logAdd").onclick = addLog;
+  }
+
+  // ---- 散布記録との照合 ----
+  const LOG = window.NoyakuLog;
+
+  /** 使用回数の1行。上限に達していれば赤、上限が読めなければ「ラベルで確認」 */
+  function useLine(label, n, limitText) {
+    const lim = L.parseTimesLimit(limitText);
+    const head = esc(label) + "：記録 <b>" + n + "回</b> ／ 登録 " + esc(limitText || "-");
+    if (lim === null) return "<div>" + head + '<span class="racnote">上限の回数はラベルで確認してください。</span></div>';
+    if (n >= lim) return '<div class="alert">' + head + "<br><b>上限に達しています。この品目ではこれ以上使えません。</b></div>";
+    return "<div>" + head + '　<span class="lastok">あと' + (lim - n) + "回</span></div>";
+  }
+
+  function usesHTML() {
+    const recs = LOG.load();
+    const p = linked.product, row = linked.row, c = linked.crop;
+    let html = '<div class="uses"><b>散布記録との照合（品目「' + esc(c) + "」の記録）</b>" +
+      useLine("本剤（" + p["農薬の名称"] + "）", LOG.countProduct(recs, c, p["登録番号"]), row["本剤の使用回数"]);
+    const t = L.mapTotals(p["有効成分"], row["総使用回数"]);
+    if (t.ok) t.items.forEach((x) => { html += useLine("成分 " + x.name, LOG.countIngredient(recs, c, x.name), x.value); });
+    else html += '<div class="caution">成分ごとの総使用回数を確認できません。ラベルで確認してください。</div>';
+    const last = LOG.lastRecord(recs, c);
+    const shared = LOG.sharedRac(last, linked.racCodes);
+    if (shared.length) {
+      html += '<div class="caution">前回（' + esc(last.date) + "・" + esc(last.name) + "）と同じRACコード（" + esc(shared.join(" / ")) +
+        "）です。同じ系統の連用は抵抗性がつきやすいので、ローテーションを検討してください。</div>";
+    }
+    return html + "</div>";
+  }
+
+  function logAddHTML() {
+    return '<div class="logadd"><label for="logDate">散布日</label><input id="logDate" type="date" value="' + esc(linked.logDate) + '">' +
+      '<button type="button" class="wide" id="logAdd">この内容で散布記録に追加</button>' +
+      (linked.logMsg ? '<p class="hint">' + esc(linked.logMsg) + "</p>" : "") +
+      '<p class="hint">記録はこのブラウザに保存されます。一覧・CSV保存・リセットは「散布記録」タブで行えます。</p></div>';
+  }
+
+  /** いまの計算内容と照合中の登録を、散布記録に1件追加する */
+  function addLog() {
+    const C = window.NoyakuCalc;
+    const area = parseFloat($("area").value), rate = parseFloat($("rate").value), dil = parseFloat($("dil").value);
+    const tank = NaN, areaUnit = $("areaUnit").value;
+    const on = $("formSeg").querySelector("button.on");
+    const r = C.dilution(area, areaUnit, rate, dil, tank);
+    if (!r) { window.alert("面積・散布液量・希釈倍数を正しく入れてから記録してください。"); return; }
+    if (!on) { window.alert("薬剤の形態（液剤 mL ／ 粉・粒 g）を選んでから記録してください。"); return; }
+    if (!linked.logDate) { window.alert("散布日を入れてください。"); return; }
+    // 記録すると上限を超える場合は、確認してから記録する
+    const recs = LOG.load(), p = linked.product, row = linked.row, c = linked.crop;
+    const over = [];
+    const lp = L.parseTimesLimit(row["本剤の使用回数"]);
+    if (lp !== null && LOG.countProduct(recs, c, p["登録番号"]) + 1 > lp) over.push("本剤の使用回数（" + row["本剤の使用回数"] + "）");
+    const t = L.mapTotals(p["有効成分"], row["総使用回数"]);
+    if (t.ok) t.items.forEach((x) => {
+      const li = L.parseTimesLimit(x.value);
+      if (li !== null && LOG.countIngredient(recs, c, x.name) + 1 > li) over.push("成分 " + x.name + "（" + x.value + "）");
+    });
+    if (over.length && !window.confirm("この散布を記録すると、次の上限を超えます。\n・" + over.join("\n・") + "\n\n登録の範囲を超える使用は農薬取締法違反になります。それでも記録しますか？")) return;
+    const unitLabel = { a: "a", m2: "m²", "10a": "×10a" }[areaUnit] || areaUnit;
+    const rec = LOG.add({
+      date: linked.logDate, crop: c, cropName: row["作物名"], no: p["登録番号"], name: p["農薬の名称"],
+      ingredients: p["有効成分"].map((i) => i["有効成分"]),
+      totalIngredients: p["有効成分"].filter((i) => L.normExact(i["総使用回数における有効成分"]) !== "").map((i) => i["総使用回数における有効成分"]),
+      racCodes: linked.racCodes, pest: row["適用病害虫雑草名"], dilution: dil, rate: rate, area: area, areaUnit: unitLabel,
+      water: Math.round(r.water * 10) / 10, drug: C.fmtAmount(r.drug), unit: on.dataset.u, period: row["使用時期"], timesText: row["本剤の使用回数"],
+    });
+    linked.logMsg = rec ? "記録しました（" + rec.date + "・" + rec.name + "）。" : "記録できませんでした（ブラウザの保存領域を使えません）。";
+    renderLink();
   }
 
   // ---- 画面の部品に処理をつなぐ ----

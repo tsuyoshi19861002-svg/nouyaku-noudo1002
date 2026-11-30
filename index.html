@@ -22,7 +22,7 @@
   /* タブは画面上部に固定（下までスクロールしても切り替えられる） */
   .tabs { display: flex; gap: 6px; margin: 0 -14px 12px; padding: 8px 14px; position: sticky; top: 0; z-index: 40; background: var(--bg); box-shadow: 0 1px 0 var(--line); }
   .tabs button {
-    flex: 1; padding: 10px 6px; font-size: 15px; border: 1px solid var(--line);
+    flex: 1; padding: 10px 4px; font-size: 14px; border: 1px solid var(--line);
     background: var(--card); border-radius: 10px; color: var(--sub); cursor: pointer;
   }
   .tabs button.on { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
@@ -75,6 +75,15 @@
   .restore { margin-top: 8px; font-size: 13px; }
   /* 固定したタブに隠れないよう、ジャンプ先の上に余白をとる */
   #regDetail, #regResultsCard, #linkBox, .card { scroll-margin-top: 72px; }
+  .wide.danger { border-color: var(--err); color: var(--err); }
+  .wide:disabled { opacity: .4; }
+  .logbtns { display: flex; gap: 8px; }
+  .logbtns .wide { flex: 1; }
+  .logitem { padding: 10px 2px; }
+  .logitem .plain { margin-top: 6px; }
+  .logadd { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+  .logadd input[type=date] { margin: 4px 0 8px; }
+  .uses { margin-top: 6px; }
   .backlist { display: block; width: 100%; margin-bottom: 10px; padding: 9px 12px; font-size: 15px; border: 1px solid var(--accent); border-radius: 10px; background: #fff; color: var(--accent); cursor: pointer; text-align: left; }
   .racbadge { display: inline-block; font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); margin-right: 4px; }
   .racbadge.chk { background: var(--warn-soft); color: var(--warn); }
@@ -144,6 +153,7 @@
     <button id="tabFwd" class="on" type="button">薬量を計算</button>
     <button id="tabRev" type="button">倍率を逆算</button>
     <button id="tabReg" type="button">登録剤を調べる</button>
+    <button id="tabLog" type="button">散布記録</button>
   </div>
 
   <!-- 薬量を計算 -->
@@ -237,6 +247,11 @@
     </div>
   </section>
 
+  <!-- 散布記録（このタブを開いたときに js/spraylog.js を読み込む） -->
+  <section id="log" class="hidden">
+    <div class="card" id="logBody"><p class="empty">読み込んでいます…</p></div>
+  </section>
+
   <!-- 登録剤を調べる（このタブを開いたときに js/ を読み込む） -->
   <section id="reg" class="hidden">
     <div class="card">
@@ -304,8 +319,13 @@
   }
 
   // タブ（「登録剤を調べる」は初めて開いたときに js/ を読み込む）
-  const TABS = { fwd: "tabFwd", rev: "tabRev", reg: "tabReg" };
-  let regLoaded = false;
+  const TABS = { fwd: "tabFwd", rev: "tabRev", reg: "tabReg", log: "tabLog" };
+  // 必要になったときに1回だけ読み込む（読み込み中・済みの Promise を覚えておく）
+  const loaded = {};
+  function need(src) {
+    if (!loaded[src]) loaded[src] = loadScript(src).catch((e) => { delete loaded[src]; throw e; });
+    return loaded[src];
+  }
   function loadScript(src) {
     return new Promise((ok, ng) => {
       const s = document.createElement("script");
@@ -318,11 +338,14 @@
       $(TABS[k]).classList.toggle("on", k === name);
       $(k).classList.toggle("hidden", k !== name);
     });
-    if (name === "reg" && !regLoaded) {
-      regLoaded = true;
-      loadScript("js/logic.js").then(() => loadScript("js/registry.js")).catch(() => {
-        regLoaded = false;
+    if (name === "reg") {
+      need("js/logic.js").then(() => need("js/spraylog.js")).then(() => need("js/registry.js")).catch(() => {
         $("regStatus").innerHTML = '<p class="error">検索機能を読み込めませんでした。通信状態を確認して、もう一度タブを開いてください。</p>';
+      });
+    }
+    if (name === "log") {
+      need("js/spraylog.js").then(() => window.NoyakuLog.renderTab()).catch(() => {
+        $("logBody").innerHTML = '<p class="error">散布記録を読み込めませんでした。通信状態を確認して、もう一度タブを開いてください。</p>';
       });
     }
   }
