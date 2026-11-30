@@ -272,5 +272,38 @@
     return m ? parseInt(m[1], 10) : null;
   }
 
-  return { parseHarvestDays, lastSprayDate, dayNumber, parseTimesLimit, findPests, parseRate, checkRate, exclusionGroupHints, cropCondition, normExact, normSearch, parseDilution, checkDilution, daysOld, isStale, STALE_DAYS, cropMatches, searchProducts, mapTotals, racFor, findCropNames, rowsForCrop };
+  /** 作物名の括弧より前（例 "ﾄﾏﾄ(施設栽培)" → "トマト"）。比較用に正規化する */
+  function cropBase(name) {
+    const n = normExact(name);
+    const i = n.indexOf("(");
+    return (i < 0 ? n : n.slice(0, i)).trim();
+  }
+
+  /**
+   * 名前の一部が重なるが「別の作物」として登録されている作物名を探す（取り違えの注意用）。
+   * 例：ﾄﾏﾄ → ﾐﾆﾄﾏﾄ、ﾐﾆﾄﾏﾄ → ﾄﾏﾄ、ﾒﾛﾝ → 漬物用ﾒﾛﾝ。
+   * 同じ作物の条件付きの表記（ﾄﾏﾄ(施設栽培) など）、作物群（「〇〇類」「〇〇科〜」。その作物を含む群なので別の作物ではない）、
+   * 「を除く」付き、複数の作物を並べた表記、exclude（品目にすでに入っている表記）は対象にしない。
+   * list は crops.json の「作物名」配列、name は選んだ作物名。返すのは [{name, count}]（括弧の前の名前ごと・剤数の合計）。
+   */
+  function relatedCrops(list, name, exclude) {
+    const base = cropBase(name);
+    if (!base) return [];
+    const skip = new Set((exclude || []).map(cropBase));
+    const out = {};
+    for (const c of list) {
+      const n = normExact(c[0]);
+      if (/を除く|[､、,]/.test(n)) continue;
+      const b = cropBase(c[0]);
+      if (!b || b === base || skip.has(b) || /類$|科/.test(b)) continue;
+      if (b.indexOf(base) < 0 && base.indexOf(b) < 0) continue;
+      if (b.length < 2 || base.length < 2) continue; // 1文字の名前（稲・茶など）は広すぎるので対象にしない
+      if (!out[b]) out[b] = { name: c[0], count: 0 };
+      if (n === b) out[b].name = c[0];               // 括弧なしの表記を代表に
+      out[b].count += c[2];
+    }
+    return Object.values(out).sort((a, b) => b.count - a.count);
+  }
+
+  return { cropBase, relatedCrops, parseHarvestDays, lastSprayDate, dayNumber, parseTimesLimit, findPests, parseRate, checkRate, exclusionGroupHints, cropCondition, normExact, normSearch, parseDilution, checkDilution, daysOld, isStale, STALE_DAYS, cropMatches, searchProducts, mapTotals, racFor, findCropNames, rowsForCrop };
 });

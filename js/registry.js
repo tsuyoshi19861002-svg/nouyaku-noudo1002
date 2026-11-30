@@ -224,8 +224,24 @@
         : "照合する作物名（登録の表記・完全一致）：" + crop.names.map((n) => "<code>" + esc(n) + "</code>").join(" ")) +
       (crop.kind === "free" ? '<span class="racnote">フリーワードで選んだ作物は、この表記と完全一致する登録だけを表示します。作物群（野菜類など）での登録は含まれません。</span>' : "") +
       '<div>この作物に登録のある剤：' + (crop.count == null ? "読み込み中…" : crop.count + "剤") + "</div>" +
+      '<div id="relatedNote"></div>' +
       (removed.length ? '<div class="restore">お気に入りから外した品目：' + removed.map((n) => '<button type="button" class="plain" data-restore="' + esc(n) + '">＋' + esc(n) + "</button>").join(" ") + "</div>" : "");
     $("regListBtn").textContent = "「" + crop.label + "」に登録のある剤を一覧で見る";
+    showRelated();
+  }
+
+  /** 名前の似た別の作物（ﾄﾏﾄ と ﾐﾆﾄﾏﾄ など）があれば、取り違えないよう黄色で注意する */
+  function showRelated() {
+    const c = crop;
+    getJSON("data/famic/crops.json").then((d) => {
+      if (crop !== c || !$("relatedNote")) return;
+      const rel = L.relatedCrops(d["作物名"], c.names[0], c.names);
+      $("relatedNote").innerHTML = rel.length
+        ? '<div class="caution"><b>名前の似た別の作物があります：</b>' + rel.slice(0, 5).map((r) => "「" + esc(r.name) + "」（" + r.count + "剤）").join("、") +
+          "。登録上は「" + esc(c.names[0]) + "」とは別の作物で、互いの登録は使えません。ここに出るのは「" + esc(c.label) + "」の登録です。" +
+          "別の作物を作っている場合は、その品目・表記を選んでください。</div>"
+        : "";
+    }).catch(() => {});
   }
 
   function afterCropChange() {
@@ -379,7 +395,9 @@
         '<ul class="plist">' + res.hits.map((h) => h.blocked
           ? '<li><div class="blocked"><span class="pname">' + esc(h.name) + '</span><span class="badge ng">選べません</span><span class="pmeta">「' + esc(q) + "」を除く登録と考えられる表記です</span></div></li>"
           : '<li><button type="button" data-crop="' + esc(h.id) + '" data-name="' + esc(h.name) + '"><span class="pname">' + esc(h.name) + "</span>" +
-            (h.broader ? '<span class="badge ok">より広い名前</span>' : "") + '<span class="pmeta">' + h.count + "剤" +
+            (h.broader ? '<span class="badge ok">より広い名前</span>' : "") +
+            (L.relatedCrops(d["作物名"], h.name).length ? '<span class="badge ng">名前の似た別の作物あり</span>' : "") +
+            '<span class="pmeta">' + h.count + "剤" +
             (h.broader ? "（殺菌剤・殺虫剤などが、この名前で登録されていることがあります）" : "") + "</span></button></li>"
         ).join("") + "</ul>";
     }).catch((e) => { out.innerHTML = '<p class="error">' + esc(e.message) + "</p>"; });
