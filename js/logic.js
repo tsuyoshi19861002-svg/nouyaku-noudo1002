@@ -234,5 +234,43 @@
     return { hits: scored.slice(0, limit || 30).map((x) => x[1]), total: scored.length };
   }
 
-  return { findPests, parseRate, checkRate, exclusionGroupHints, cropCondition, normExact, normSearch, parseDilution, checkDilution, daysOld, isStale, STALE_DAYS, cropMatches, searchProducts, mapTotals, racFor, findCropNames, rowsForCrop };
+  /**
+   * 使用時期の表記から「収穫の何日前まで」を読み取る。「収穫前日まで」は1日、「収穫7日前まで」は7日。
+   * 「収穫当日まで」は0日。書かれていない・読めない・複数の値があるときは null（日付は計算しない）。
+   */
+  function parseHarvestDays(text) {
+    const t = normExact(text);
+    const found = new Set();
+    let m;
+    const re = /収穫(\d+)日前まで|収穫前日まで|収穫当日まで/g;
+    while ((m = re.exec(t))) found.add(m[1] !== undefined ? parseInt(m[1], 10) : m[0] === "収穫前日まで" ? 1 : 0);
+    return found.size === 1 ? [...found][0] : null;
+  }
+
+  /** "YYYY-MM-DD" を日付の通し番号（日数）に。時差の影響を受けないよう UTC で数える */
+  function dayNumber(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
+    return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 86400000 : null;
+  }
+  function isoFromDay(n) { return new Date(n * 86400000).toISOString().slice(0, 10); }
+
+  /**
+   * 収穫予定日と「収穫N日前まで」から最終散布日を出す。
+   * 例：収穫予定日 12/10・収穫7日前まで → 12/3。today との差（あと何日）と、過ぎているかも返す。
+   */
+  function lastSprayDate(harvestIso, days, todayIso) {
+    const h = dayNumber(harvestIso);
+    if (h === null || days === null || days === undefined) return null;
+    const last = h - days;
+    const t = dayNumber(todayIso);
+    return { date: isoFromDay(last), daysLeft: t === null ? null : last - t, passed: t !== null && t > last };
+  }
+
+  /** 使用回数の表記「4回以内」「1回」から上限の回数を読む。それ以外（条件付き・「-」など）は null */
+  function parseTimesLimit(text) {
+    const m = /^(\d+)回(?:以内)?$/.exec(normExact(text));
+    return m ? parseInt(m[1], 10) : null;
+  }
+
+  return { parseHarvestDays, lastSprayDate, dayNumber, parseTimesLimit, findPests, parseRate, checkRate, exclusionGroupHints, cropCondition, normExact, normSearch, parseDilution, checkDilution, daysOld, isStale, STALE_DAYS, cropMatches, searchProducts, mapTotals, racFor, findCropNames, rowsForCrop };
 });

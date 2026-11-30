@@ -67,6 +67,9 @@
   }
   input[type=search]:focus { outline: 2px solid var(--accent); border-color: var(--accent); }
   #regCrop, #favProd { width: 100%; }
+  input[type=date] { width: 100%; font-size: 17px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fbfcfa; }
+  .lastok { color: var(--accent); font-weight: 700; }
+  .lastng { color: var(--err); font-weight: 700; }
   .star { margin: 4px 0; padding: 6px 12px; font-size: 14px; border: 1px solid #e0b860; border-radius: 999px; background: #fff; color: var(--warn); cursor: pointer; }
   .star.on { background: var(--warn-soft); font-weight: 700; }
   .restore { margin-top: 8px; font-size: 13px; }
@@ -241,6 +244,8 @@
       <label for="regCrop">品目</label>
       <select id="regCrop"></select>
       <div class="hint" id="regCropNames"></div>
+      <label for="harvestDate">収穫予定日（任意・最終散布日の計算に使います）</label>
+      <input id="harvestDate" type="date">
       <label for="cropQuery">その他の作物をフリーワードで探す</label>
       <input id="cropQuery" type="search" autocomplete="off" placeholder="例 とまと、ほうれんそう、水稲">
       <div id="cropResults"></div>

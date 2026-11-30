@@ -213,3 +213,34 @@ test("作物の候補：入力の一部になっている「より広い名前�
   // 括弧付きの名前（稲(箱育苗)）は「より広い名前」にはしない。「稲」で探せば出る
   assert.ok(L.findCropNames(list, "稲").hits.some((h) => h.name === "稲(箱育苗)"));
 });
+
+// ---- 最終散布日 ----
+test("使用時期の読み取り：収穫N日前まで・前日・当日", () => {
+  assert.equal(L.parseHarvestDays("収穫7日前まで"), 7);
+  assert.equal(L.parseHarvestDays("収穫前日まで"), 1);
+  assert.equal(L.parseHarvestDays("収穫当日まで"), 0);
+  assert.equal(L.parseHarvestDays("発生初期 但し､収穫前日まで"), 1);
+  assert.equal(L.parseHarvestDays("収穫１４日前まで"), 14);   // 全角数字
+  assert.equal(L.parseHarvestDays("定植時"), null);
+  assert.equal(L.parseHarvestDays("育苗期後半～定植当日"), null);
+  assert.equal(L.parseHarvestDays("収穫7日前まで(露地)、収穫3日前まで(施設)"), null); // 複数の値は計算しない
+  assert.equal(L.parseHarvestDays(""), null);
+});
+
+test("最終散布日：収穫予定日から逆算し、過ぎていれば passed", () => {
+  assert.deepEqual(L.lastSprayDate("2026-12-10", 7, "2026-11-30"), { date: "2026-12-03", daysLeft: 3, passed: false });
+  assert.deepEqual(L.lastSprayDate("2026-12-10", 1, "2026-12-09"), { date: "2026-12-09", daysLeft: 0, passed: false }); // 当日はまだ可
+  assert.deepEqual(L.lastSprayDate("2026-12-10", 14, "2026-11-30"), { date: "2026-11-26", daysLeft: -4, passed: true });
+  assert.deepEqual(L.lastSprayDate("2027-03-01", 3, "2027-02-25"), { date: "2027-02-26", daysLeft: 1, passed: false }); // 月またぎ
+  assert.equal(L.lastSprayDate("", 7, "2026-11-30"), null);
+  assert.equal(L.lastSprayDate("2026-12-10", null, "2026-11-30"), null);
+});
+
+test("使用回数の上限：「○回以内」だけ読む", () => {
+  assert.equal(L.parseTimesLimit("4回以内"), 4);
+  assert.equal(L.parseTimesLimit("１回以内"), 1);
+  assert.equal(L.parseTimesLimit("2回以内(床土1回以内､圃場1回以内)"), null);
+  assert.equal(L.parseTimesLimit("-"), null);
+  assert.equal(L.parseTimesLimit("2回以内(は種前は1回以内)"), null);
+  assert.equal(L.parseTimesLimit("1回"), 1);
+});

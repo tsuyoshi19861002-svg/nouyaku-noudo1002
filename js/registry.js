@@ -203,6 +203,7 @@
   }
 
   function showCropInfo() {
+    showHarvestInput();
     if (crop.kind === "none") {
       $("regCropNames").innerHTML = '<span class="racnote">品目を選ばずに、病害虫名や農薬名から探せます。病害虫から探すと、登録のある作物名ごとに件数が出ます。適用表（倍率など）は品目か作物名を選ぶと表示されます。</span>';
       $("regListBtn").textContent = "品目を選ぶと、登録のある剤を一覧で見られます";
@@ -233,6 +234,40 @@
     clearDetail();
     if ($("regQuery").value.trim()) runSearch();
     else $("regResults").innerHTML = "";
+  }
+
+  // ---- 収穫予定日と最終散布日 ----
+  // 収穫予定日は品目ごとにこのブラウザに保存する（作期ごとに入れ直す想定）
+  const HARVEST_KEY = "noyaku.harvest";
+  function todayIso() {
+    const d = new Date();
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+  function harvestFor(c) {
+    const v = readJSON(HARVEST_KEY) || {};
+    return c && c.kind !== "none" ? v[c.label] || "" : "";
+  }
+  function setHarvest(c, iso) {
+    const v = readJSON(HARVEST_KEY) || {};
+    if (iso) v[c.label] = iso; else delete v[c.label];
+    storeSet(HARVEST_KEY, JSON.stringify(v));
+  }
+  function showHarvestInput() {
+    const el = $("harvestDate");
+    el.disabled = crop.kind === "none";
+    el.value = harvestFor(crop);
+  }
+  function fmtMD(iso) { const p = iso.split("-"); return parseInt(p[1], 10) + "月" + parseInt(p[2], 10) + "日"; }
+  /** 使用時期の表記から最終散布日の表示を作る（計算できないときは空文字） */
+  function lastSprayHTML(period, c) {
+    const days = L.parseHarvestDays(period);
+    if (days === null) return "";
+    const h = harvestFor(c || crop);
+    if (!h) return '<span class="racnote">収穫予定日を入れると、最終散布日を計算します。</span>';
+    const r = L.lastSprayDate(h, days, todayIso());
+    return r.passed
+      ? '<span class="lastng">最終散布日 ' + fmtMD(r.date) + "（収穫予定日 " + fmtMD(h) + " の場合）を過ぎています。この時期には使えません。</span>"
+      : '<span class="lastok">最終散布日 ' + fmtMD(r.date) + "（あと" + r.daysLeft + "日）</span>" + '<span class="racnote">収穫予定日 ' + fmtMD(h) + " から計算。収穫が早まる場合は計算し直してください。</span>";
   }
 
   // ---- 病害虫から探す ----
@@ -504,7 +539,7 @@
         "<tr><th>適用病害虫</th><td>" + esc(a["適用病害虫雑草名"]) + "</td></tr>" +
         "<tr><th>希釈倍数・使用量</th><td><b>" + esc(a["希釈倍数使用量"] || "-") + "</b></td></tr>" +
         "<tr><th>使用液量</th><td>" + esc(a["散布液量"] || "-") + "</td></tr>" +
-        "<tr><th>使用時期</th><td>" + esc(a["使用時期"] || "-") + "</td></tr>" +
+        "<tr><th>使用時期</th><td>" + esc(a["使用時期"] || "-") + (lastSprayHTML(a["使用時期"]) ? "<br>" + lastSprayHTML(a["使用時期"]) : "") + "</td></tr>" +
         "<tr><th>本剤の使用回数</th><td>" + esc(a["本剤の使用回数"] || "-") + "</td></tr>" +
         "<tr><th>使用方法</th><td>" + esc(a["使用方法"] || "-") + "</td></tr>" +
         "<tr><th>成分ごとの総使用回数</th><td>" + totalsHTML(totals) + "</td></tr>" +
@@ -545,7 +580,7 @@
   let linked = null; // { product, row, range }
 
   function carry(p, row, dil) {
-    linked = { product: p, row: row, range: L.parseDilution(row["希釈倍数使用量"]), rateRange: L.parseRate(row["散布液量"]), crop: crop.label };
+    linked = { product: p, row: row, range: L.parseDilution(row["希釈倍数使用量"]), rateRange: L.parseRate(row["散布液量"]), crop: crop.label, cropRef: crop };
     const dilInput = $("dil");
     dilInput.value = String(dil);
     window.NoyakuShowTab("fwd");
@@ -581,7 +616,10 @@
     if (rst === "out") rateMsg = '<div class="alert"><b>入力した散布液量（' + esc(rv) + " L/10a）は登録の使用液量（" + rrText + "）の外です。</b></div>";
     else if (rst === "unknown") rateMsg = '<div class="alert">10a当たりの散布液量を入れてください（登録の使用液量：' + rrText + "）。</div>";
     else if (rst === "skip") rateMsg = '<div class="caution">使用液量' + (rateRaw && rateRaw !== "-" ? "「" + esc(rateRaw) + "」は10a当たりのリットルで書かれていないため" : "が登録に書かれていないため") + "、このページでは散布液量を判定していません。ラベルで確認してください。</div>";
-    const bad = st !== "in" || rst === "out" || rst === "unknown";
+    // 収穫予定日からみて最終散布日を過ぎていれば、倍率が範囲内でも赤にする
+    const hd = L.parseHarvestDays(linked.row["使用時期"]);
+    const lsd = hd === null ? null : L.lastSprayDate(harvestFor(linked.cropRef), hd, todayIso());
+    const bad = st !== "in" || rst === "out" || rst === "unknown" || (lsd && lsd.passed);
     box.className = "card " + (bad ? "linkng" : rst === "skip" ? "linkcaution" : "linkok");
     // 入力欄のすぐ下にも短い警告を出す（上の照合欄が画面の外にあっても気づけるように）
     dilWarn.textContent = st === "out" ? "⚠ 登録の希釈倍数（" + rangeText + "）の範囲外です" : st === "unknown" ? "⚠ 希釈倍数を入れてください（登録：" + rangeText + "）" : "";
@@ -594,7 +632,7 @@
       esc(linked.row["作物名"]) + " ／ " + esc(linked.row["適用病害虫雑草名"]) + "<br>" +
       (L.cropCondition(linked.row["作物名"]) ? '<div class="alert"><b>' + esc(L.cropCondition(linked.row["作物名"])) + "</b></div>" : "") +
       "登録の希釈倍数：<b>" + esc(linked.row["希釈倍数使用量"]) + "</b>　使用液量：" + esc(linked.row["散布液量"] || "-") + "<br>" +
-      "使用時期：" + esc(linked.row["使用時期"] || "-") + "　本剤の使用回数：" + esc(linked.row["本剤の使用回数"] || "-") + "<br>" +
+      "使用時期：" + esc(linked.row["使用時期"] || "-") + (lastSprayHTML(linked.row["使用時期"], linked.cropRef) ? "<br>" + lastSprayHTML(linked.row["使用時期"], linked.cropRef) : "") + "<br>本剤の使用回数：" + esc(linked.row["本剤の使用回数"] || "-") + "<br>" +
       "使用方法：" + esc(linked.row["使用方法"] || "-") + "<br>" +
       "成分ごとの総使用回数：" + totalsHTML(L.mapTotals(linked.product["有効成分"], linked.row["総使用回数"])) + "<br>" +
       "剤型（FAMICの分類）：" + esc(linked.product["剤型名"] || "-") + '<span class="racnote">「水和剤」には液体（フロアブル）と固体（顆粒など）があります。単位はラベルで確認してください。</span>' +
@@ -646,6 +684,13 @@
   });
   $("cropQuery").addEventListener("input", onCropQuery);
   $("pestQuery").addEventListener("input", onPestQuery);
+  $("harvestDate").addEventListener("change", (e) => {
+    setHarvest(crop, e.target.value);
+    // 開いている剤の詳細と照合欄を新しい収穫予定日で描き直す
+    const open = $("regDetail").querySelector("#favProdBtn");
+    if (open) openProduct(open.dataset.no);
+    if (linked) renderLink();
+  });
   $("pestResults").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-pest]");
     if (!b) return;
