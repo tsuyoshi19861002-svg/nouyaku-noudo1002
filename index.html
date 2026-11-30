@@ -19,7 +19,8 @@
   main { max-width: 520px; margin: 0 auto; padding: 16px 14px 40px; }
   h1 { font-size: 22px; margin: 4px 0 2px; }
   .lead { color: var(--sub); font-size: 14px; margin: 0 0 14px; }
-  .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+  /* タブは画面上部に固定（下までスクロールしても切り替えられる） */
+  .tabs { display: flex; gap: 6px; margin: 0 -14px 12px; padding: 8px 14px; position: sticky; top: 0; z-index: 40; background: var(--bg); box-shadow: 0 1px 0 var(--line); }
   .tabs button {
     flex: 1; padding: 10px 6px; font-size: 15px; border: 1px solid var(--line);
     background: var(--card); border-radius: 10px; color: var(--sub); cursor: pointer;
@@ -69,6 +70,9 @@
   .star { margin: 4px 0; padding: 6px 12px; font-size: 14px; border: 1px solid #e0b860; border-radius: 999px; background: #fff; color: var(--warn); cursor: pointer; }
   .star.on { background: var(--warn-soft); font-weight: 700; }
   .restore { margin-top: 8px; font-size: 13px; }
+  /* 固定したタブに隠れないよう、ジャンプ先の上に余白をとる */
+  #regDetail, #regResultsCard, #linkBox, .card { scroll-margin-top: 72px; }
+  .backlist { display: block; width: 100%; margin-bottom: 10px; padding: 9px 12px; font-size: 15px; border: 1px solid var(--accent); border-radius: 10px; background: #fff; color: var(--accent); cursor: pointer; text-align: left; }
   .racbadge { display: inline-block; font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); margin-right: 4px; }
   .racbadge.chk { background: var(--warn-soft); color: var(--warn); }
   .arow.hit { border: 2px solid var(--accent); }

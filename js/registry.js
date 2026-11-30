@@ -404,6 +404,8 @@
 
   function openProduct(no) {
     const out = $("regDetail");
+    // 一覧から開いたときは、戻る位置を覚えておく（「一覧に戻る」ボタン用）
+    lastListScroll = window.scrollY;
     out.innerHTML = '<div class="card"><p class="empty">読み込んでいます…</p></div>';
     out.scrollIntoView({ behavior: "smooth", block: "start" });
     const c = crop;
@@ -449,8 +451,14 @@
       (r.status === "ok" ? "" : '<span class="racnote">' + esc(r.detail) + "</span>");
   }
 
+  let lastListScroll = null;
+  /** 剤の詳細の先頭に出す「一覧に戻る」ボタン（検索結果・病害虫の一覧が出ているときだけ） */
+  function backButton() {
+    return $("regResults").querySelector("button[data-no]") ? '<button type="button" class="backlist" id="backToList">← 一覧に戻る</button>' : "";
+  }
+
   function productHeader(p, rac) {
-    return '<div class="card">' +
+    return backButton() + '<div class="card">' +
       '<div class="dname">' + esc(p["農薬の名称"]) + "</div>" +
       '<button type="button" class="star' + (isFavProduct(p["登録番号"]) ? " on" : "") + '" id="favProdBtn" data-no="' + esc(p["登録番号"]) + '" data-name="' + esc(p["農薬の名称"]) + '">' +
       (isFavProduct(p["登録番号"]) ? "★ お気に入りの農薬（タップで外す）" : "☆ お気に入りの農薬に追加") + "</button>" +
@@ -613,6 +621,12 @@
     }
   });
   $("regDetail").addEventListener("click", (e) => {
+    if (e.target.closest("#backToList")) {
+      // 開く前に見ていた位置（剤の行）へ戻る。分からなければ一覧の先頭へ
+      if (lastListScroll !== null) window.scrollTo({ top: lastListScroll, behavior: "smooth" });
+      else $("regResultsCard").scrollIntoView({ behavior: "smooth" });
+      return;
+    }
     const b = e.target.closest("#favProdBtn");
     if (b) {
       toggleFavProduct(b.dataset.no, b.dataset.name);
