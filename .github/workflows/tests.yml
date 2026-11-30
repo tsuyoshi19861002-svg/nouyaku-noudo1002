@@ -28,3 +28,19 @@ jobs:
         run: node --test tests/*.test.js
       - name: データ取得のテスト（Python）
         run: python3 -m unittest discover -s tests -v
+
+  # 画面操作の自動テスト（ブラウザ Chromium を実際に動かして確かめる）
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Playwright（ブラウザを動かす道具）を入れる
+        run: |
+          npm install --no-save --no-package-lock playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - name: 画面操作のテスト
+        run: node --test tests/e2e/ui.e2e.js
