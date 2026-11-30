@@ -244,3 +244,18 @@ test("使用回数の上限：「○回以内」だけ読む", () => {
   assert.equal(L.parseTimesLimit("2回以内(は種前は1回以内)"), null);
   assert.equal(L.parseTimesLimit("1回"), 1);
 });
+
+// ---- 取り違えやすい別の作物 ----
+test("別の作物：ﾄﾏﾄとﾐﾆﾄﾏﾄは互いに挙げ、条件付きの表記や除外付きは挙げない", () => {
+  const list = [["ﾄﾏﾄ", "a", 585], ["ﾄﾏﾄ(施設栽培)", "b", 2], ["ﾐﾆﾄﾏﾄ", "c", 386], ["ﾐﾆﾄﾏﾄ(露地栽培)", "d", 3],
+    ["野菜類(ﾄﾏﾄ､ﾐﾆﾄﾏﾄを除く)", "e", 8], ["ﾒﾛﾝ", "f", 403], ["漬物用ﾒﾛﾝ", "g", 30], ["稲", "h", 513], ["水稲", "i", 64]];
+  assert.deepEqual(L.relatedCrops(list, "ﾄﾏﾄ"), [{ name: "ﾐﾆﾄﾏﾄ", count: 389 }]);
+  assert.deepEqual(L.relatedCrops(list, "ﾐﾆﾄﾏﾄ(露地栽培)"), [{ name: "ﾄﾏﾄ", count: 587 }]);
+  assert.deepEqual(L.relatedCrops(list, "ﾒﾛﾝ"), [{ name: "漬物用ﾒﾛﾝ", count: 30 }]);
+  assert.deepEqual(L.relatedCrops(list, "水稲"), []); // 1文字の「稲」は広すぎるので挙げない
+  // 作物群（〇〇類・〇〇科〜）はその作物を含む群なので「別の作物」にしない。品目に入っている表記も除く
+  const g = [["ﾚﾀｽ", "a", 300], ["ﾚﾀｽ類", "b", 15], ["非結球ﾚﾀｽ", "c", 245], ["なす", "d", 480], ["なす科野菜", "e", 1], ["ﾐﾆﾄﾏﾄ", "f", 386]];
+  assert.deepEqual(L.relatedCrops(g, "ﾚﾀｽ").map((r) => r.name), ["非結球ﾚﾀｽ"]);
+  assert.deepEqual(L.relatedCrops(g, "なす"), []);
+  assert.deepEqual(L.relatedCrops(g, "ﾄﾏﾄ", ["ﾄﾏﾄ", "ﾐﾆﾄﾏﾄ"]), []);
+});

@@ -181,6 +181,16 @@ test("収穫予定日を過ぎた使用時期は赤く表示する", async (t) =
   assert.ok(await pg.locator(".arow .lastng").count() > 0);
 });
 
+test("名前の似た別の作物（大玉トマトとミニトマト）を取り違えないよう注意が出る", async (t) => {
+  const pg = await phone(t);
+  await openReg(pg, "大玉トマト");
+  await pg.waitForSelector("#relatedNote .caution");
+  assert.match(await pg.textContent("#relatedNote"), /ﾐﾆﾄﾏﾄ/);
+  await pg.selectOption("#regCrop", { label: "ミニトマト" });
+  await pg.waitForSelector("#relatedNote .caution");
+  assert.match(await pg.textContent("#relatedNote"), /ﾄﾏﾄ/);
+});
+
 test("ホーム画面に追加するための設定がある", async (t) => {
   const pg = await phone(t);
   const m = await pg.evaluate(async () => (await (await fetch("manifest.webmanifest")).json()));
