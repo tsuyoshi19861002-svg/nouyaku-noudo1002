@@ -203,3 +203,13 @@ test("病害虫の候補：ひらがなでも探せ、完全一致・先頭一�
   assert.equal(L.findPests(idx, "わたあぶらむし").hits.length, 1);  // 細かい名前では「〇〇類」は出ない（画面で注意を出す）
   assert.equal(L.findPests(idx, "  ").total, 0);
 });
+
+test("作物の候補：入力の一部になっている「より広い名前」も出す（水稲→稲、ミニトマト→ﾄﾏﾄ）", () => {
+  const list = [["稲", "a", 513], ["移植水稲", "b", 790], ["水稲", "c", 64], ["稲(箱育苗)", "d", 315], ["ﾄﾏﾄ", "e", 585], ["ﾐﾆﾄﾏﾄ", "f", 386], ["陸稲", "g", 13]];
+  const r = L.findCropNames(list, "水稲");
+  assert.deepEqual(r.hits.map((h) => h.name + (h.broader ? "*" : "")), ["水稲", "稲*", "移植水稲"]);
+  const t = L.findCropNames(list, "みにとまと");
+  assert.deepEqual(t.hits.map((h) => h.name + (h.broader ? "*" : "")), ["ﾐﾆﾄﾏﾄ", "ﾄﾏﾄ*"]);
+  // 括弧付きの名前（稲(箱育苗)）は「より広い名前」にはしない。「稲」で探せば出る
+  assert.ok(L.findCropNames(list, "稲").hits.some((h) => h.name === "稲(箱育苗)"));
+});

@@ -238,6 +238,7 @@ def build(cfg, basic, applies):
 #   data/famic/c/<作物名ID>.json     … その作物名に登録のある剤の登録番号（フリーワードで作物を選んだときに読む）
 #   data/famic/pest/p/<品目ID>.json   … プルダウンの品目の「病害虫名 → 登録のある剤」索引（病害虫から探すときに読む）
 #   data/famic/pest/c/<作物名ID>.json … フリーワードで選んだ作物名の同じ索引
+#   data/famic/pest/all.json        … 品目を選ばずに病害虫から探すときの「病害虫名 → 作物名ごとの剤数」
 #   ※適用表の絞り込み（作物名の完全一致）は画面側で行う。品目を増やしても1回に読む量は増えない。
 PEST_COLS = ["登録番号", "作物名", "希釈倍数使用量", "使用時期"]
 FAMIC_DIR = os.path.join(DATA_DIR, "famic")
@@ -354,8 +355,16 @@ def write_all(products, meta, crops=None):
                 for k, t in targets.items():
                     if key in t:  # 品目の作物名と完全一致（全角・半角のみ同一視）する行だけ
                         by_preset_pest[k].append(e)
+        all_pests = {}
         for name, entries in by_crop_pest.items():
-            dump(os.path.join(new_dir, "pest", "c", f"{crop_id(name)}.json"), pest_index(entries))
+            idx = pest_index(entries)
+            dump(os.path.join(new_dir, "pest", "c", f"{crop_id(name)}.json"), idx)
+            for pest, rows in idx["病害虫"].items():
+                if pest:
+                    all_pests.setdefault(pest, []).append([name, crop_id(name), len({r[0] for r in rows})])
+        for v in all_pests.values():
+            v.sort(key=lambda x: -x[2])
+        dump(os.path.join(new_dir, "pest", "all.json"), {"列": ["作物名", "ID", "剤数"], "病害虫": all_pests})
         for k, entries in by_preset_pest.items():
             dump(os.path.join(new_dir, "pest", "p", f"{crops[k]['ID']}.json"), pest_index(entries))
         dump(meta_tmp, meta, pretty=True)
