@@ -191,6 +191,29 @@ test("名前の似た別の作物（大玉トマトとミニトマト）を取�
   assert.match(await pg.textContent("#relatedNote"), /ﾄﾏﾄ/);
 });
 
+test("圃場ごとに散布記録を数え、タイトルを変えられる", async (t) => {
+  const pg = await phone(t);
+  const answers = ["テスト農園 農薬ノート"];
+  pg.removeAllListeners("dialog");
+  pg.on("dialog", (d) => (d.type() === "prompt" ? d.accept(answers.shift() || "") : d.accept()));
+  await pg.click("#titleEdit");
+  assert.equal(await pg.textContent("#appTitle"), "テスト農園 農薬ノート");
+  await pg.click("#tabLog");
+  for (const [n, a] of [["1号", "5"], ["2号", "3"]]) { await pg.fill("#fieldName", n); await pg.fill("#fieldArea", a); await pg.click("#fieldAdd"); }
+  await pg.click("#tabFwd");
+  await pg.selectOption("#fieldSel", { label: "1号（5 a）" });
+  assert.equal(await pg.inputValue("#area"), "5");
+  await pg.fill("#rate", "200");
+  await openReg(pg, "メロン");
+  await openProductByNo(pg, "21117");
+  await pg.click(".carry button");
+  await pg.click('#formSeg button[data-u="g"]');
+  await pg.click("#logAdd"); await pg.click("#logAdd");
+  assert.match(await pg.textContent("#linkBox .uses"), /上限に達しています/);
+  await pg.selectOption("#fieldSel", { label: "2号（3 a）" });          // 別の圃場では0回
+  assert.match(await pg.textContent("#linkBox .uses"), /記録 0回/);
+});
+
 test("ホーム画面に追加するための設定がある", async (t) => {
   const pg = await phone(t);
   const m = await pg.evaluate(async () => (await (await fetch("manifest.webmanifest")).json()));

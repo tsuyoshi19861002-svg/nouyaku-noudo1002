@@ -687,19 +687,20 @@
     const lim = L.parseTimesLimit(limitText);
     const head = esc(label) + "：記録 <b>" + n + "回</b> ／ 登録 " + esc(limitText || "-");
     if (lim === null) return "<div>" + head + '<span class="racnote">上限の回数はラベルで確認してください。</span></div>';
-    if (n >= lim) return '<div class="alert">' + head + "<br><b>上限に達しています。この品目ではこれ以上使えません。</b></div>";
+    if (n >= lim) return '<div class="alert">' + head + "<br><b>上限に達しています。この圃場・品目ではこれ以上使えません。</b></div>";
     return "<div>" + head + '　<span class="lastok">あと' + (lim - n) + "回</span></div>";
   }
 
   function usesHTML() {
     const recs = LOG.load();
     const p = linked.product, row = linked.row, c = linked.crop;
-    let html = '<div class="uses"><b>散布記録との照合（品目「' + esc(c) + "」の記録）</b>" +
-      useLine("本剤（" + p["農薬の名称"] + "）", LOG.countProduct(recs, c, p["登録番号"]), row["本剤の使用回数"]);
+    const f = window.NoyakuCurrentField();
+    let html = '<div class="uses"><b>散布記録との照合（圃場「' + esc(f.name) + "」・品目「" + esc(c) + "」の記録）</b>" +
+      useLine("本剤（" + p["農薬の名称"] + "）", LOG.countProduct(recs, c, p["登録番号"], f.id), row["本剤の使用回数"]);
     const t = L.mapTotals(p["有効成分"], row["総使用回数"]);
-    if (t.ok) t.items.forEach((x) => { html += useLine("成分 " + x.name, LOG.countIngredient(recs, c, x.name), x.value); });
+    if (t.ok) t.items.forEach((x) => { html += useLine("成分 " + x.name, LOG.countIngredient(recs, c, x.name, f.id), x.value); });
     else html += '<div class="caution">成分ごとの総使用回数を確認できません。ラベルで確認してください。</div>';
-    const last = LOG.lastRecord(recs, c);
+    const last = LOG.lastRecord(recs, c, f.id);
     const shared = LOG.sharedRac(last, linked.racCodes);
     if (shared.length) {
       html += '<div class="caution">前回（' + esc(last.date) + "・" + esc(last.name) + "）と同じRACコード（" + esc(shared.join(" / ")) +
@@ -727,24 +728,25 @@
     if (!linked.logDate) { window.alert("散布日を入れてください。"); return; }
     // 記録すると上限を超える場合は、確認してから記録する
     const recs = LOG.load(), p = linked.product, row = linked.row, c = linked.crop;
+    const f = window.NoyakuCurrentField();
     const over = [];
     const lp = L.parseTimesLimit(row["本剤の使用回数"]);
-    if (lp !== null && LOG.countProduct(recs, c, p["登録番号"]) + 1 > lp) over.push("本剤の使用回数（" + row["本剤の使用回数"] + "）");
+    if (lp !== null && LOG.countProduct(recs, c, p["登録番号"], f.id) + 1 > lp) over.push("本剤の使用回数（" + row["本剤の使用回数"] + "）");
     const t = L.mapTotals(p["有効成分"], row["総使用回数"]);
     if (t.ok) t.items.forEach((x) => {
       const li = L.parseTimesLimit(x.value);
-      if (li !== null && LOG.countIngredient(recs, c, x.name) + 1 > li) over.push("成分 " + x.name + "（" + x.value + "）");
+      if (li !== null && LOG.countIngredient(recs, c, x.name, f.id) + 1 > li) over.push("成分 " + x.name + "（" + x.value + "）");
     });
     if (over.length && !window.confirm("この散布を記録すると、次の上限を超えます。\n・" + over.join("\n・") + "\n\n登録の範囲を超える使用は農薬取締法違反になります。それでも記録しますか？")) return;
     const unitLabel = { a: "a", m2: "m²", "10a": "×10a" }[areaUnit] || areaUnit;
     const rec = LOG.add({
-      date: linked.logDate, crop: c, cropName: row["作物名"], no: p["登録番号"], name: p["農薬の名称"],
+      date: linked.logDate, field: f.id, fieldName: f.name, crop: c, cropName: row["作物名"], no: p["登録番号"], name: p["農薬の名称"],
       ingredients: p["有効成分"].map((i) => i["有効成分"]),
       totalIngredients: p["有効成分"].filter((i) => L.normExact(i["総使用回数における有効成分"]) !== "").map((i) => i["総使用回数における有効成分"]),
       racCodes: linked.racCodes, pest: row["適用病害虫雑草名"], dilution: dil, rate: rate, area: area, areaUnit: unitLabel,
       water: Math.round(r.water * 10) / 10, drug: C.fmtAmount(r.drug), unit: on.dataset.u, period: row["使用時期"], timesText: row["本剤の使用回数"],
     });
-    linked.logMsg = rec ? "記録しました（" + rec.date + "・" + rec.name + "）。" : "記録できませんでした（ブラウザの保存領域を使えません）。";
+    linked.logMsg = rec ? "記録しました（" + rec.date + "・" + f.name + "・" + rec.name + "）。" : "記録できませんでした（ブラウザの保存領域を使えません）。";
     renderLink();
   }
 
@@ -824,6 +826,7 @@
   });
   $("dil").addEventListener("input", () => { if (linked) renderLink(); });
   $("rate").addEventListener("input", () => { if (linked) renderLink(); });
+  $("fieldSel").addEventListener("change", () => { if (linked) renderLink(); }); // 圃場を変えたら、その圃場の記録で数え直す
 
   init();
 })();
