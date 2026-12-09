@@ -677,6 +677,7 @@
     $("unlink").onclick = () => { linked = null; renderLink(); };
     $("logDate").onchange = (e) => { linked.logDate = e.target.value; };
     $("logAdd").onclick = addLog;
+    $("cartAdd").onclick = addCart;
   }
 
   // ---- 散布記録との照合 ----
@@ -710,10 +711,30 @@
   }
 
   function logAddHTML() {
-    return '<div class="logadd"><label for="logDate">散布日</label><input id="logDate" type="date" value="' + esc(linked.logDate) + '">' +
+    return '<div class="logadd"><button type="button" class="wide" id="cartAdd">🛒 散布予定に追加（混ぜて使う剤を最大' + (window.NoyakuCart ? window.NoyakuCart.MAX : 5) + '種類まで）</button>' +
+      (linked.cartMsg ? '<p class="hint">' + esc(linked.cartMsg) + "</p>" : "") + "</div>" +
+      '<div class="logadd"><label for="logDate">散布日</label><input id="logDate" type="date" value="' + esc(linked.logDate) + '">' +
       '<button type="button" class="wide" id="logAdd">この内容で散布記録に追加</button>' +
       (linked.logMsg ? '<p class="hint">' + esc(linked.logMsg) + "</p>" : "") +
       '<p class="hint">記録はこのブラウザに保存されます。一覧・CSV保存・リセットは「散布記録」タブで行えます。</p></div>';
+  }
+
+  /** 照合中の剤を、いまの倍率・単位で散布予定（カート）に入れる */
+  function addCart() {
+    const dil = parseFloat($("dil").value);
+    const on = $("formSeg").querySelector("button.on");
+    if (!(dil >= 1)) { window.alert("希釈倍数を入れてから追加してください。"); return; }
+    if (!on) { window.alert("薬剤の形態（液剤 mL ／ 粉・粒 g）を選んでから追加してください。"); return; }
+    const p = linked.product, row = linked.row;
+    const res = window.NoyakuCart.add({
+      no: p["登録番号"], name: p["農薬の名称"], crop: linked.crop, cropName: row["作物名"], pest: row["適用病害虫雑草名"],
+      dilText: row["希釈倍数使用量"], rateText: row["散布液量"], period: row["使用時期"], timesText: row["本剤の使用回数"],
+      ingredients: p["有効成分"].map((i) => ({ "有効成分": i["有効成分"], "総使用回数における有効成分": i["総使用回数における有効成分"] })),
+      totals: row["総使用回数"], racCodes: linked.racCodes, dil: dil, unit: on.dataset.u,
+    });
+    if (!res.ok) window.alert(res.msg);
+    linked.cartMsg = res.msg;
+    renderLink();
   }
 
   /** いまの計算内容と照合中の登録を、散布記録に1件追加する */
