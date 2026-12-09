@@ -214,6 +214,29 @@ test("圃場ごとに散布記録を数え、タイトルを変えられる", as
   assert.match(await pg.textContent("#linkBox .uses"), /記録 0回/);
 });
 
+test("散布予定（カート）：剤をまとめて保存し、薬量を一覧にし、開き直しても残る", async (t) => {
+  const pg = await phone(t);
+  await pg.fill("#area", "5"); await pg.fill("#rate", "200"); await pg.fill("#tank", "100");
+  for (const [no, u] of [["20574", "mL"], ["21117", "g"], ["16300", "g"]]) {
+    await openReg(pg, "メロン");
+    await openProductByNo(pg, no);
+    await pg.click(".carry button");
+    await pg.click('#formSeg button[data-u="' + u + '"]');
+    await pg.click("#cartAdd");
+  }
+  await pg.waitForSelector("#cartBox.cart");
+  assert.equal(await pg.locator(".cartitem").count(), 3);
+  assert.match(await pg.textContent("#cartBox"), /薬剤 50\.0 mL/);          // アミスター20：水100L・2000倍
+  assert.match(await pg.textContent("#cartBox"), /同じRACコード（FRAC 3）/); // パンチョTFとトリフミン
+  await pg.click('.chips[data-target="rate"] button[data-v="500"]');        // 散布液量を範囲外に
+  assert.match(await pg.getAttribute("#cartBox", "class"), /linkng/);
+  await pg.reload();                                                         // 開き直しても残る
+  await pg.waitForSelector("#cartBox.cart");
+  assert.equal(await pg.locator(".cartitem").count(), 3);
+  await pg.click("#cartClear");
+  assert.equal(await pg.getAttribute("#cartBox", "class"), "hidden");
+});
+
 test("ホーム画面に追加するための設定がある", async (t) => {
   const pg = await phone(t);
   const m = await pg.evaluate(async () => (await (await fetch("manifest.webmanifest")).json()));

@@ -5,10 +5,10 @@
  *   → オフラインで出ているデータが古い可能性は、画面の「データ取得日」で分かる。
  * 画面のファイルを変えたときは CACHE の番号を上げる（古い保存を消すため）。
  */
-const CACHE = "noyaku-v1";
+const CACHE = "noyaku-v2";
 const SHELL = [
   "./", "index.html", "manifest.webmanifest",
-  "js/calc.js", "js/logic.js", "js/registry.js", "js/spraylog.js",
+  "js/calc.js", "js/logic.js", "js/registry.js", "js/spraylog.js", "js/cart.js",
   "data/meta.json", "data/rac.json",
   "icons/icon-192.png", "icons/apple-touch-icon.png",
 ];
